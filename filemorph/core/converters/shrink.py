@@ -191,23 +191,23 @@ def shrink_office(src: Path, dst: Path, ctx: Ctx):
 
 # ------------------------------------------------------------------ video & audio
 def shrink_video(src: Path, dst: Path, ctx: Ctx):
-    from .media import _run_ffmpeg, probe
+    from .media import _run_ffmpeg, probe, video_filters
     info = probe(src, ctx)
-    if not info["video"]:
+    if not info.video:
         raise ConversionError("This file has no video track.")
     crf, height = _VIDEO[strength(ctx)]
-    scale = (f"scale=-2:'min({height},ih)':flags=lanczos," if height else "") + "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+    vf, tags = video_filters(info, f"scale=-2:'min({height},ih)':flags=lanczos" if height else "")
     if ctx.src_fmt == "webm":
         v = ["-c:v", "libvpx-vp9", "-crf", str(crf + 8), "-b:v", "0", "-row-mt", "1", "-deadline", "good",
              "-cpu-used", "4"]
         a = ["-c:a", "libopus", "-b:a", "96k"]
-    else:
+    else:  # the CPU encoder on purpose: SHRINK is about size, and x264 packs far tighter than GPUs
         v = ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf)]
         a = ["-c:a", "aac", "-b:a", "128k"]
-    maps = ["-map", "0:v:0"] + (["-map", "0:a:0?", *a] if info["audio"] else ["-an"])
+    maps = ["-map", "0:v:0"] + (["-map", "0:a:0?", *a] if info.audio else ["-an"])
     extra = ["-movflags", "+faststart"] if ctx.src_fmt in ("mp4", "mov") else []
-    _run_ffmpeg([*maps, "-vf", scale, "-pix_fmt", "yuv420p", *v, *extra, "-map_metadata", "0", str(dst)],
-                src, ctx, info["duration"], "Shrinking video")
+    _run_ffmpeg([*maps, *vf, *v, *tags, *extra, "-map_metadata", "0", str(dst)],
+                src, ctx, info.duration, "Shrinking video")
     _check_smaller(src, dst)
 
 
@@ -218,11 +218,11 @@ _AUDIO_CODEC = {"mp3": ["-c:a", "libmp3lame"], "m4a": ["-c:a", "aac"], "ogg": ["
 def shrink_audio(src: Path, dst: Path, ctx: Ctx):
     from .media import _run_ffmpeg, probe
     info = probe(src, ctx)
-    if not info["audio"]:
+    if not info.audio:
         raise ConversionError("This file has no audio track.")
     kbps = _AUDIO[strength(ctx)]
     _run_ffmpeg(["-vn", "-map", "0:a:0", *_AUDIO_CODEC[ctx.src_fmt], "-b:a", f"{kbps}k", "-map_metadata", "0",
-                 str(dst)], src, ctx, info["duration"], "Shrinking audio")
+                 str(dst)], src, ctx, info.duration, "Shrinking audio")
     _check_smaller(src, dst)
 
 

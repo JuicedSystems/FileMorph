@@ -20,6 +20,7 @@ from ...core import recipes as rc
 from ...core import shell
 from ...core.converters.ocr import looks_scanned
 from ...core.converters.images import EXIF_TARGETS, RASTER_OUT, RESIZE_SIZES, SIZES
+from ...core.converters.media import GIF_LENGTHS
 from ...core.converters.shrink import human
 from ..main_window import open_path, reveal_path
 from ...core import proc
@@ -49,6 +50,8 @@ class MorphController(QObject):
         self.app = app
         st.load_fonts()
         self.settings = QSettings("FileMorph", "FileMorph")
+        if not self.settings.value("use_gpu", True, type=bool):
+            _apply_gpu_setting(False)
         self.registry = build_registry()
         self.files: list[Path] = []
         self.targets: list[str] = []
@@ -211,6 +214,10 @@ class MorphController(QObject):
                                checked=self.settings.value("on_top", True, type=bool))
         self.act_top.triggered.connect(self._set_on_top)
         m.addAction(self.act_top)
+        self.act_gpu = QAction("Use graphics card for video", m, checkable=True,
+                               checked=self.settings.value("use_gpu", True, type=bool))
+        self.act_gpu.triggered.connect(self._set_gpu)
+        m.addAction(self.act_gpu)
         sub = m.addMenu("Colorway")
         sub.setStyleSheet(MENU_CSS)
         grp = QActionGroup(sub)
@@ -237,6 +244,11 @@ class MorphController(QObject):
         m.addAction(about)
         m.addAction("Quit FileMorph", self.quit)
         return m
+
+    def _set_gpu(self, on: bool):
+        """Video encoding on the graphics card (falls back to the CPU on its own if that fails)."""
+        self.settings.setValue("use_gpu", bool(on))
+        _apply_gpu_setting(bool(on))
 
     def _refresh_menu(self):
         can = QSystemTrayIcon.isSystemTrayAvailable() and (self.node.isVisible() or self.panel.isVisible())
@@ -588,6 +600,11 @@ class MorphController(QObject):
             out.append(("seg", "page_size", "Page", [("Letter", "letter"), ("A4", "a4")], "letter"))
         if dst == "gif" and "video" in src_cats:
             out.append(("seg", "gif_width", "Width", [("S", 360), ("M", 640), ("L", 960)], 640))
+            out.append(("text", "gif_start", "Start at", "0:00", ""))
+            out.append(("seg", "gif_length", "Length", GIF_LENGTHS, 0))
+        if dst in ("mp4", "mov", "mkv", "webm") and "video" in src_cats:
+            out.append(("seg", "video_mode", "Video", [("Fast when possible", "auto"), ("Re-encode", "encode")],
+                        "auto"))
         if dst == "shrink":
             out.append(("seg", "shrink_strength", "Strength", [("Light", "light"), ("Balanced", "balanced"),
                                                                ("Strong", "strong")], "balanced"))
@@ -998,6 +1015,15 @@ class MorphController(QObject):
 
     def _save_history(self):
         self.settings.setValue("history", json.dumps(self.history[:20]))
+
+
+def _apply_gpu_setting(on: bool) -> None:
+    from ...core.converters.media import hw_encoder
+    if on:
+        os.environ.pop("FILEMORPH_NO_HWENC", None)
+    else:
+        os.environ["FILEMORPH_NO_HWENC"] = "1"
+    hw_encoder.cache_clear()
 
 
 def _size(p: Path) -> int:

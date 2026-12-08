@@ -691,6 +691,63 @@ def images_resize_to_longest_side():
     assert _meta(out[0])["size"] == (2000, 3000)
 
 
+# ------------------------------------------------------------------ video
+def _clip(d: Path, name: str, args: list[str], seconds: int = 4) -> Path:
+    from filemorph.core.converters.media import ffmpeg_exe
+    subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                    f"testsrc2=size=640x360:rate=25:duration={seconds}", "-f", "lavfi", "-i",
+                    f"sine=duration={seconds}", *args, str(d / name)], check=True)
+    return d / name
+
+
+@test
+def video_is_copied_when_it_can_be():
+    from filemorph.core.converters.media import probe
+    d = fresh("remux")
+    src = _clip(d, "clip.mkv", ["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"], 20)
+    t = time.time()
+    out = convert_file(src, "mp4", d / "fast")[0]
+    fast = time.time() - t
+    i = probe(out)
+    assert i.vcodec == "h264" and i.acodec == "aac" and abs(i.duration - 20) < 0.5, i
+    t = time.time()
+    convert_file(src, "mp4", d / "slow", {"video_mode": "encode"})
+    assert fast < (time.time() - t) / 3, f"copy took {fast:.2f}s, not much faster than re-encoding"
+
+
+@test
+def hevc_and_hdr_video_become_plain_h264():
+    from filemorph.core.converters.media import probe, tonemap_filter
+    d = fresh("hdr")
+    try:
+        src = _clip(d, "iphone.mov", ["-vf", "format=yuv420p10le", "-c:v", "libx265", "-x265-params",
+                                      "log-level=error", "-tag:v", "hvc1", "-color_primaries", "bt2020",
+                                      "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-c:a", "aac"])
+    except subprocess.CalledProcessError:
+        return  # this FFmpeg can't make HEVC test clips
+    assert probe(src).hdr
+    i = probe(convert_file(src, "mp4", d / "o")[0])
+    assert i.vcodec == "h264" and i.pix_fmt == "yuv420p" and not i.hdr, i  # plays everywhere, SDR tags
+    if tonemap_filter():
+        i = probe(convert_file(src, "shrink", d / "s")[0])
+        assert not i.hdr, i
+
+
+@test
+def gif_from_a_slice_of_the_video():
+    from filemorph.core.converters.media import parse_time, probe
+    assert parse_time("1:23") == 83 and parse_time("0:01:02.5") == 62.5 and parse_time("") == 0
+    try:
+        parse_time("soon")
+        raise AssertionError("bad time accepted")
+    except ConversionError:
+        pass
+    d = fresh("gif")
+    src = _clip(d, "clip.mp4", ["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"], 12)
+    out = convert_file(src, "gif", d / "o", {"gif_start": "0:04", "gif_length": 3})[0]
+    assert abs(probe(out).duration - 3) < 0.3, probe(out)
+
+
 def main():
     flt = sys.argv[1] if len(sys.argv) > 1 else ""
     fails = 0

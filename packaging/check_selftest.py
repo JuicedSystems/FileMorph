@@ -31,6 +31,11 @@ for name, value in bad.items():
     problems.append(f"{name}:\n{value}")
 if len(results) < 10:
     problems.append(f"only {len(results)} checks ran (expected 15+) - last step: {data.get('current_step')}")
+print(f"  video: HDR tone-mapping {'yes' if data.get('hdr_tonemap') else 'NO'} | GPU encoder: {data.get('gpu_encoder')}")
+if data.get("hdr_tonemap") is False:
+    print("\n  Note: this FFmpeg build has no zscale filter, so HDR videos are converted without tone-mapping.")
+    if os.environ.get("GITHUB_ACTIONS"):
+        print("::warning title=HDR video::bundled FFmpeg can't tone-map HDR (zscale missing)")
 tracer = data.get("svg_tracer")
 if tracer and "fallback" in tracer:
     print("\n  Note: SVG tracing used the built-in OpenCV tracer because the vtracer library failed on this\n"

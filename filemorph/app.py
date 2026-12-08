@@ -164,6 +164,13 @@ def selftest(report: Path) -> int:
                     pythoncom.CoUninitialize()
             step("windows-com", windows_com)
 
+        def media_caps():
+            from .core.converters.media import hw_encoder, tonemap_filter
+            data["hdr_tonemap"] = bool(tonemap_filter())
+            data["gpu_encoder"] = hw_encoder() or "none (CPU)"
+            # reported, not failed: without zscale HDR video still converts, just not tone-mapped
+        step("media-caps", media_caps)
+
         from .core.converters.office import backend_name
         from .core.converters.tracing import LAST_TRACER
         data["office_backend"] = backend_name()
