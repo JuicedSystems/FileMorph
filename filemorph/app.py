@@ -302,23 +302,13 @@ def main(argv: list[str] | None = None) -> int:
 
     pending: list[tuple[list[str], str | None]] = [(list(files), recipe)] if files else []
     win = None
-    classic = "--classic" in argv
 
     def deliver(paths: list[str], rid: str | None = None):
         if win is None:
             pending.append((paths, rid))
             return
-        if rid and not classic:
+        if paths or rid:
             win.receive_paths([Path(p) for p in paths], rid)
-            return
-        if classic:
-            if paths:
-                win.receive_paths([Path(p) for p in paths])
-            win.showNormal()
-            win.raise_()
-            win.activateWindow()
-        elif paths:
-            win.receive_paths([Path(p) for p in paths])
         else:
             win.expand()
 
@@ -332,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         for paths, rid in batches:
             deliver(paths, rid)
 
-    # Only the copy holding the lock reads the inbox (a --new-window/--classic extra window doesn't).
+    # Only the copy holding the lock reads the inbox (a --new-window extra copy doesn't).
     watcher = None
     poll = QTimer(interval=1500, timeout=check_inbox)  # backstop if a change notification is missed
     if owns_lock:
@@ -344,27 +334,21 @@ def main(argv: list[str] | None = None) -> int:
         poll.start()
         check_inbox()  # notes left by copies started while we were starting up
 
-    from .ui import theme as th
-    from .ui.widgets import app_icon_pixmap
-
     ico = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "assets" / "icon.ico"
-    app.setWindowIcon(QIcon(str(ico)) if ico.exists() else QIcon(app_icon_pixmap(256)))
+    if ico.exists():
+        app.setWindowIcon(QIcon(ico.as_posix()))
+    else:
+        from PySide6.QtGui import QPixmap
+        from .ui.brand_icon import render
+        app.setWindowIcon(QIcon(QPixmap.fromImage(render(256))))
 
-    if classic:  # the original single-window UI, kept as a fallback
-        from .ui.main_window import MainWindow
-        app.setFont(th.ui_font(10))
-        win = MainWindow()
-        win.show()
-        if pending:
-            QTimer.singleShot(0, lambda: win.add_files([Path(p) for b in pending for p in b[0]], replace=True))
-    else:  # the floating Morph node
-        from .ui.node.controller import MorphController
-        app.setQuitOnLastWindowClosed(False)  # lives in the tray
-        win = MorphController(app)
-        if JUST_UPDATED:
-            QTimer.singleShot(900, lambda: win.show_updated(JUST_UPDATED[0]))
-        for paths, rid in pending:
-            win.receive_paths([Path(p) for p in paths], rid)
+    from .ui.node.controller import MorphController
+    app.setQuitOnLastWindowClosed(False)  # lives in the tray
+    win = MorphController(app)
+    if JUST_UPDATED:
+        QTimer.singleShot(900, lambda: win.show_updated(JUST_UPDATED[0]))
+    for paths, rid in pending:
+        win.receive_paths([Path(p) for p in paths], rid)
     code = app.exec()
     poll.stop()
     if owns_lock:

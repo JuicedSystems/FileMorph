@@ -23,7 +23,12 @@ WORD_IN, WORD_OUT = ["doc", "docx", "rtf", "odt"], ["doc", "docx", "rtf", "odt",
 # strip leading zeros. The built-in reader handles delimiters and number formats safely.
 CALC_IN, CALC_OUT = ["xls", "xlsx", "ods"], ["xls", "xlsx", "ods", "pdf"]
 SLIDE_IN, SLIDE_OUT = ["ppt", "pptx", "odp"], ["ppt", "pptx", "odp", "pdf"]
-NEEDS_OFFICE = {"doc", "xls", "ppt", "pptx", "odp"}  # formats that are much better with a backend
+# Formats that can't become PDF/images (or anything) without a backend. (.xls is read by xlrd for
+# data, so it isn't here; its PDF layout just gets better with one.)
+NEEDS_OFFICE = {"doc", "ppt", "pptx", "odp"}
+# Formats whose built-in PDF is a simplified layout: exact page layout needs Office or LibreOffice
+LAYOUT_NEEDS_OFFICE = {"docx", "odt", "rtf", "xlsx", "xls", "ods"}
+LIBREOFFICE_URL = "https://www.libreoffice.org/download/download-libreoffice/"
 
 # ------------------------------------------------------------------ detection
 
@@ -66,6 +71,20 @@ def soffice_exe() -> str | None:
         if cand.exists():
             return str(cand)
     return None
+
+
+def redetect() -> bool:
+    """Look for Office / LibreOffice again (one may have been installed since FileMorph started).
+    Returns True if what's available changed; the conversion graph must then be rebuilt."""
+    before = (ms_office_apps(), soffice_exe())
+    ms_office_apps.cache_clear()
+    soffice_exe.cache_clear()
+    after = (ms_office_apps(), soffice_exe())
+    if after != before:
+        from . import build_registry
+        build_registry.cache_clear()
+        return True
+    return False
 
 
 def backend_name() -> str | None:

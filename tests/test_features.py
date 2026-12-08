@@ -748,6 +748,65 @@ def gif_from_a_slice_of_the_video():
     assert abs(probe(out).duration - 3) < 0.3, probe(out)
 
 
+# ------------------------------------------------------------------ Office / LibreOffice
+@test
+def office_help_redetect_and_simple_layout_caption():
+    from PySide6.QtCore import QSettings
+    from filemorph.core.converters import build_registry, office
+    app = _app()
+    old_env = {k: os.environ.get(k) for k in ("FILEMORPH_NO_LIBREOFFICE", "FILEMORPH_NO_MSOFFICE", "PATH")}
+    os.environ["FILEMORPH_NO_LIBREOFFICE"] = os.environ["FILEMORPH_NO_MSOFFICE"] = "1"
+    office.redetect()
+    from filemorph.ui.node import controller as ctl
+    d = fresh("office")
+    c = ctl.MorphController(app)
+    c.settings = QSettings("FileMorph", "FileMorph-tests")
+    c.settings.clear()
+    try:
+        assert office.backend_name() is None and "pptx" not in {e.src for e in build_registry().edges()
+                                                                  if e.dst == "pdf"}
+        # .doc can't be read at all: the error leads to the LibreOffice page
+        (d / "old.doc").write_bytes(b"\xd0\xcf\x11\xe0" + b"\0" * 600)
+        c.add_files([d / "old.doc"])
+        _pump(0.2)
+        assert c.node.mode == "error" and c._error_action is not None
+        c._node_clicked()
+        _pump(0.3)
+        assert c.panel.stack.currentWidget() is c.panel.info_pg
+        # Word -> PDF without a backend says it's a simple layout
+        from docx import Document
+        doc = Document()
+        doc.add_paragraph("Hello")
+        doc.save(d / "letter.docx")
+        c.node.show_idle()
+        c._out_dir = lambda: d / "out"
+        c.add_files([d / "letter.docx"])
+        _pump(0.2)
+        c.node.chip_picked.emit("pdf")
+        assert _pump(40, lambda: c.worker is None and c.node.mode in ("done", "error"))
+        assert any("simple layout" in t for _k, t in c.node.caption.parts), c.node.caption.parts
+        # installing LibreOffice while FileMorph runs is noticed without a restart
+        fake = d / "bin"
+        fake.mkdir()
+        exe = fake / ("soffice.bat" if sys.platform == "win32" else "soffice")
+        exe.write_text("@echo off\n" if sys.platform == "win32" else "#!/bin/sh\nexit 1\n")
+        exe.chmod(0o755)
+        os.environ["PATH"] = str(fake) + os.pathsep + os.environ["PATH"]
+        os.environ.pop("FILEMORPH_NO_LIBREOFFICE")
+        c._refresh_backends()
+        assert office.backend_name() == "LibreOffice"
+        assert "pdf" in c.registry.targets("pptx"), "registry wasn't rebuilt"
+        assert c.watch.registry is c.registry
+    finally:
+        c.watch.stop()
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        office.redetect()
+
+
 def main():
     flt = sys.argv[1] if len(sys.argv) > 1 else ""
     fails = 0

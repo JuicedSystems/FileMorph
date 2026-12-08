@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 from ... import __version__
 from ...core.converters import build_registry
 from ...core.updater import Updater, UpdateError, human_size
-from ...core.converters.office import NEEDS_OFFICE, backend_name
+from ...core.converters import office
 from ...core.formats import CATEGORIES, FORMATS, SUGGESTED, detect
 from ...core import recipes as rc
 from ...core import shell
@@ -22,7 +22,7 @@ from ...core.converters.ocr import looks_scanned
 from ...core.converters.images import EXIF_TARGETS, RASTER_OUT, RESIZE_SIZES, SIZES
 from ...core.converters.media import GIF_LENGTHS
 from ...core.converters.shrink import human
-from ..main_window import open_path, reveal_path
+from ..os_helpers import open_path, open_url, reveal_path
 from ...core import proc
 from ..worker import ConvertWorker, downloads_dir, scan_folder
 from . import style as st
@@ -53,6 +53,8 @@ class MorphController(QObject):
         if not self.settings.value("use_gpu", True, type=bool):
             _apply_gpu_setting(False)
         self.registry = build_registry()
+        self._error_action = None        # what clicking the orb's error does (else: open the panel)
+        self._office_tip_shown = False
         self.files: list[Path] = []
         self.targets: list[str] = []
         self.target: str | None = None
@@ -203,6 +205,9 @@ class MorphController(QObject):
         m.addAction("Open FileMorph", self.expand)
         m.addAction("Convert files…", self.browse)
         m.addAction("Recipes…", self.show_recipes)
+        self.act_office = QAction("Exact Office layouts…", m)
+        self.act_office.triggered.connect(lambda: self._open_panel_for(self.show_office_help))
+        m.addAction(self.act_office)
         self.act_pause = QAction("Pause watching folders", m, checkable=True, checked=False)
         self.act_pause.triggered.connect(self._pause_watching)
         m.addAction(self.act_pause)
@@ -251,6 +256,7 @@ class MorphController(QObject):
         _apply_gpu_setting(bool(on))
 
     def _refresh_menu(self):
+        self.act_office.setVisible(office.backend_name() is None)
         can = QSystemTrayIcon.isSystemTrayAvailable() and (self.node.isVisible() or self.panel.isVisible())
         self.act_hide.setVisible(can)
         self.act_hide_sep.setVisible(can)
@@ -476,6 +482,7 @@ class MorphController(QObject):
         if self.worker:
             self._queue([Path(p) for p in paths])
             return
+        self._refresh_backends()
         files, unknown = self._expand(paths)
         self.files = files
         self._recipe = None
@@ -491,16 +498,25 @@ class MorphController(QObject):
         common = set.intersection(*sets)
         primary = counts.most_common(1)[0][0]
         if not common:
-            missing = [k for k in counts if k in NEEDS_OFFICE]
-            if missing and backend_name() is None:
+            missing = [k for k in counts if k in office.NEEDS_OFFICE]
+            if missing and office.backend_name() is None:
                 msg = (f".{FORMATS[missing[0]].ext} files need Microsoft Office or the free LibreOffice installed "
-                       "to convert.")
+                       "to convert. Click for details.")
+                self._fail(msg, self.files[0].name)
+                self._error_action = self.show_office_help
+                return
             elif len(self.files) > 1:
                 msg = "These files don't share a format they can all become. Try them in separate groups."
             else:
                 msg = "There's nothing this file can be converted to yet."
             self._fail(msg, self.files[0].name)
             return
+        if office.backend_name() is None and any(k in office.NEEDS_OFFICE for k in counts) \
+                and not self._office_tip_shown:
+            self._office_tip_shown = True  # PowerPoint -> PDF/pictures isn't offered without a backend
+            self.tray.showMessage("FileMorph", "PDF and pictures from PowerPoint files need the free LibreOffice. "
+                                  "Right-click the orb → Exact Office layouts… to set it up.",
+                                  QSystemTrayIcon.Information, 6000)
         self.targets = self._ordered_targets(primary, common)
         if primary == "pdf" and "ocrpdf" in self.targets and looks_scanned(
                 next(f for f in self.files if detect(f).key == "pdf")):
@@ -643,6 +659,7 @@ class MorphController(QObject):
         if self.worker:
             self._queue(paths, r)
             return
+        self._refresh_backends()
         files, _unknown = self._expand(paths)
         files = [f for f in files if r.accepts(detect(f).key, self.registry)]
         if not files:
@@ -737,6 +754,13 @@ class MorphController(QObject):
                 before = sum(_size(r[0]) for r in ok)
                 after = sum(_size(Path(o)) for o in self.last_outputs)
                 self.node.show_done(name, f"{human(before)} → {human(after)}" + (f" · saved{where}" if where else ""))
+            elif self._simple_layout(ok):
+                self.node.show_done(name, f"saved{where} · simple layout")
+                if not self.settings.value("layout_tip_shown", False, type=bool):
+                    self.settings.setValue("layout_tip_shown", True)
+                    self.tray.showMessage("FileMorph", "Made with FileMorph's built-in layout. For a PDF that looks "
+                                          "exactly like the original, install the free LibreOffice: right-click "
+                                          "the orb → Exact Office layouts…", QSystemTrayIcon.Information, 8000)
             else:
                 self.node.show_done(name, f"saved{where}")
             self.idle_timer.start(3200)
@@ -749,6 +773,7 @@ class MorphController(QObject):
         self._recipe = None
 
     def _fail(self, msg: str, name: str, record: bool = True):
+        self._error_action = None
         if record:
             self.history.insert(0, {"name": name, "error": msg, "from": Path(name).suffix[1:].upper() or "?",
                                     "to": "—", "to_key": None, "at": time.time()})
@@ -758,6 +783,51 @@ class MorphController(QObject):
         self._show_node()
         self.node.show_error(msg, "Already as small as it gets" if msg.startswith("Already as small") else "")
         self.idle_timer.start(6000)
+
+    # ------------------------------------------------------------- Office / LibreOffice
+    def _refresh_backends(self) -> None:
+        """Pick up an Office or LibreOffice installed while FileMorph was running (no restart)."""
+        if office.backend_name() is None and office.redetect():
+            self.registry = build_registry()
+            self.watch.registry = self.registry
+
+    def _simple_layout(self, ok) -> bool:
+        """Was a PDF made with the built-in layout from a file only Office lays out exactly?"""
+        if self.target != "pdf" or office.backend_name() is not None:
+            return False
+        return any((f := detect(r[0])) and f.key in office.LAYOUT_NEEDS_OFFICE for r in ok)
+
+    def show_office_help(self):
+        p = self.panel
+        name = office.backend_name()
+        if name:
+            p.show_info("Office files", "check", st.SUCCESS, f"Using {name}",
+                        "Word, Excel and PowerPoint files convert with their exact layout, including "
+                        ".doc, .ppt and PowerPoint to PDF or pictures.",
+                        buttons=[("Done", p.show_home, "primary")])
+            return
+        body = ("FileMorph converts most files on its own. For these it needs **Microsoft Office** or the free "
+                "**LibreOffice** (about 350 MB, from libreoffice.org):\n\n"
+                "- PowerPoint (.pptx, .ppt) to **PDF or pictures**\n"
+                "- Old Word files (.doc) and OpenDocument slides (.odp)\n"
+                "- **Word and Excel to PDF with the exact page layout**: headers and footers, page breaks, "
+                "fonts and colours. Without it FileMorph makes a simple, readable layout.\n\n"
+                "Install LibreOffice with its default options, then click *Check again*. No restart needed.")
+        p.show_info("Office files", "alert", st.DIM, "Exact Office layouts", "Needs the free LibreOffice", body,
+                    buttons=[("Download LibreOffice (free)", lambda: open_url(office.LIBREOFFICE_URL), "primary"),
+                             ("Check again", self._office_recheck, "secondary")])
+
+    def _office_recheck(self):
+        self._refresh_backends()
+        if office.backend_name():
+            self.show_office_help()
+        else:
+            self.panel.show_info("Office files", "alert", st.DANGER, "LibreOffice wasn't found",
+                                 "If it's still installing, wait for it to finish. FileMorph looks in "
+                                 "Program Files\\LibreOffice.",
+                                 buttons=[("Check again", self._office_recheck, "primary"),
+                                          ("Download LibreOffice (free)",
+                                           lambda: open_url(office.LIBREOFFICE_URL), "link")])
 
     def _back_to_idle(self):
         if self.node.mode in ("done", "error"):
@@ -784,7 +854,11 @@ class MorphController(QObject):
             self.idle_timer.stop()
             self._done_has_errors = False
             self.node.show_idle()
-            self.expand()
+            action, self._error_action = self._error_action, None
+            if mode == "error" and action:
+                self._open_panel_for(action)
+            else:
+                self.expand()
         else:
             self.expand()
 

@@ -783,6 +783,52 @@ class PanelWindow(RecipePagesMixin, QWidget):
         self.mini.hide()
         self.title.setText("Updates")
 
+    def show_info(self, page_title: str, icon: str, color: str, title: str, sub: str = "", body: str = "",
+                  buttons: list | None = None):
+        """A simple page: status icon + heading, optional Markdown text, and buttons
+        [(text, slot, kind)] with kind "primary" | "secondary" | "link". Used for Office help,
+        About & licences and diagnostics."""
+        if getattr(self, "info_pg", None) is None:
+            self.info_pg = QWidget()
+            self.stack.addWidget(self.info_pg)
+            self._info_l = QVBoxLayout(self.info_pg)
+            self._info_l.setContentsMargins(6, 4, 6, 0)
+            self._info_l.setSpacing(10)
+        _clear(self._info_l)
+        L = self._info_l
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        row.addWidget(_StatusIcon(icon, color, colors=self.colors))
+        col = QVBoxLayout()
+        col.setSpacing(3)
+        h = _label(title, 17, st.INK, 600)
+        h.setWordWrap(True)
+        col.addWidget(h)
+        if sub:
+            lb = _label(sub, 12, st.DIM)
+            lb.setWordWrap(True)
+            col.addWidget(lb)
+        row.addLayout(col, 1)
+        w = QWidget()
+        w.setLayout(row)
+        L.addWidget(w)
+        if body:
+            L.addWidget(_NotesView(body), 1)
+        else:
+            L.addStretch(1)
+        for text, slot, kind in buttons or []:
+            if kind == "primary":
+                b = PrimaryButton(text)
+                b.clicked.connect(slot)
+                L.addWidget(b)
+            else:
+                L.addWidget(self._secondary(text, slot, link=kind == "link"))
+        self._back_to = None
+        self.stack.setCurrentWidget(self.info_pg)
+        self.back_btn.show()
+        self.mini.hide()
+        self.title.setText(page_title)
+
     def set_update_progress(self, pct: int):
         if self._upd_progress is not None:
             self._upd_progress.set(pct / 100)

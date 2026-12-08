@@ -189,7 +189,7 @@ conversions that make no sense, so every format you're offered is one that works
 2. Run it. FileMorph installs for your user account in a few seconds — **no admin rights needed** — and the orb appears.
 3. Drop a file on it.
 
-**Requirements:** Windows 10 or 11, 64-bit. Microsoft Office or LibreOffice only for `.doc`, `.xls`, `.ppt` and `.odp` files.
+**Requirements:** Windows 10 or 11, 64-bit. Microsoft Office or the free LibreOffice only for PowerPoint → PDF/pictures, `.doc`/`.ppt`/`.odp` files and exact-layout Word/Excel → PDF ([details](#faq)).
 **Uninstall:** Settings → Apps → Installed apps → FileMorph → Uninstall. The right-click menu entries are removed too.
 
 ## Tips
@@ -239,9 +239,16 @@ Click the orb after a conversion to open the file, or click it in *Recent* to sh
 <details>
 <summary><b>It says a file needs Microsoft Office or LibreOffice.</b></summary>
 
-Old binary formats (`.doc`, `.xls`, `.ppt`) and OpenDocument slides (`.odp`) need one of them to
-read. Install the free [LibreOffice](https://www.libreoffice.org/), then restart FileMorph
-(right-click the orb → *Quit FileMorph*, then open it again). Modern formats (`.docx`, `.xlsx`, `.pptx`, PDF) don't need either.
+FileMorph converts most files on its own. A few things need Microsoft Office or the free
+[LibreOffice](https://www.libreoffice.org/download/download-libreoffice/):
+
+- PowerPoint (`.pptx`, `.ppt`) to **PDF or pictures**
+- old Word files (`.doc`) and OpenDocument slides (`.odp`)
+- Word and Excel to PDF with the **exact page layout** (headers, footers, page breaks, fonts). Without
+  Office or LibreOffice you still get a PDF, in a simpler layout; the orb says *simple layout*.
+
+Right-click the orb → **Exact Office layouts…** for a download link. Install LibreOffice, click
+*Check again*, and FileMorph uses it straight away, no restart needed.
 </details>
 
 <details>
@@ -276,8 +283,7 @@ Python 3.12 or 3.13 recommended.
 
 ```bash
 pip install -r requirements.txt
-python -m filemorph                 # the floating orb
-python -m filemorph --classic       # the original single-window UI
+python -m filemorph
 ```
 </details>
 
@@ -331,7 +337,8 @@ filemorph/
     shell.py           right-click menu, Send to, Open with
     converters/        images · tracing · trace_bw + trace_fit (TRACE) · pdf · documents · sheets · media · office
   ui/node/             the orb (node.py), panel (panel.py), controller.py, motion.py (springs)
-  ui/                  conversion worker, classic window
+  ui/node/options.py   option rows shared by All formats, recipes and one-click conversions
+  ui/                  conversion worker, OS helpers (open / reveal files)
 packaging/             PyInstaller spec, build.ps1, release-notes / icon / version-info generators
 tests/                 sample generator, conversion matrix, UI and update-flow drivers
 marketing/             how-to film (howto/), README image renderer
