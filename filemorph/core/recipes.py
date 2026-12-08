@@ -40,6 +40,7 @@ class Recipe:
     watch_dir: str = ""         # folder to watch ("" = none)
     watching: bool = False
     watch_since: float = 0.0    # when watching started (files already there then are left alone)
+    watch_subfolders: bool = False  # also files in folders inside the watched one
     sources: list = field(default_factory=list)  # format keys it was made for ([] = anything that fits)
     id: str = field(default_factory=lambda: secrets.token_hex(4))
 
@@ -55,7 +56,7 @@ class Recipe:
         if self.rename:
             bits.append(f"named {self.rename}")
         if self.watch_dir:
-            where = Path(self.watch_dir).name or self.watch_dir
+            where = (Path(self.watch_dir).name or self.watch_dir) + (" + subfolders" if self.watch_subfolders else "")
             bits.append(f"watching {where}" if self.watching else f"paused: {where}")
         return " · ".join(bits)
 
@@ -80,6 +81,7 @@ def _clean_recipe(d) -> Recipe | None:
         if isinstance(d.get(k), str):
             setattr(r, k, d[k])
     r.watching = bool(d.get("watching")) and bool(r.watch_dir)
+    r.watch_subfolders = bool(d.get("watch_subfolders"))
     if isinstance(d.get("watch_since"), (int, float)):
         r.watch_since = float(d["watch_since"])
     if isinstance(d.get("sources"), list):
@@ -205,13 +207,9 @@ class Ledger:
         self.data[recipe.id] = {k: v for k, v in self.data.get(recipe.id, {}).items() if not k.startswith("base|")}
         n = 0
         now = time.time()
-        try:
-            for e in os.scandir(recipe.watch_dir):
-                if e.is_file(follow_symlinks=False):
-                    self.data[recipe.id][f"base|{e.path.lower()}"] = now
-                    n += 1
-        except OSError:
-            pass
+        for e in watched_files(recipe):
+            self.data[recipe.id][f"base|{e.path.lower()}"] = now
+            n += 1
         return n
 
     def forget(self, rid: str) -> None:
@@ -226,6 +224,45 @@ class Ledger:
             pass
 
 
+MAX_DEPTH = 6
+
+
+def watched_files(recipe: "Recipe"):
+    """os.DirEntry for every file the recipe watches: the folder's top level, or with
+    watch_subfolders every folder inside it too (hidden/system folders and the recipe's own output
+    folder skipped)."""
+    root = Path(recipe.watch_dir)
+    skip = str(Path(recipe.save_dir)).lower() if recipe.save_dir else None
+    stack = [(root, 0)]
+    while stack:
+        d, depth = stack.pop()
+        try:
+            entries = list(os.scandir(d))
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                if e.is_file(follow_symlinks=False):
+                    yield e
+                elif recipe.watch_subfolders and depth < MAX_DEPTH and e.is_dir(follow_symlinks=False) \
+                        and not e.name.startswith((".", "$", "~")) and e.path.lower() != skip:
+                    stack.append((Path(e.path), depth + 1))
+            except OSError:
+                continue
+
+
+def watched_dirs(recipe: "Recipe", limit: int = 300) -> list[str]:
+    """Folders to ask Windows for change notices about (the poll covers any beyond the limit)."""
+    out = [str(Path(recipe.watch_dir))]
+    if recipe.watch_subfolders:
+        for dirpath, dirnames, _files in os.walk(recipe.watch_dir):
+            dirnames[:] = [n for n in dirnames if not n.startswith((".", "$", "~"))]
+            out.extend(os.path.join(dirpath, n) for n in dirnames)
+            if len(out) >= limit:
+                break
+    return out[:limit]
+
+
 def ignorable(p: Path) -> bool:
     """Partial downloads, Office lock files, hidden and temp files."""
     n = p.name.lower()
@@ -233,18 +270,11 @@ def ignorable(p: Path) -> bool:
 
 
 def candidates(recipe: Recipe, registry, ledger: Ledger) -> list[tuple[Path, os.stat_result]]:
-    """Files in the watched folder (top level) that this recipe should convert, oldest first."""
-    folder = Path(recipe.watch_dir)
+    """Files in the watched folder (and its subfolders, if asked) this recipe should convert, oldest first."""
     suffix = FORMATS[recipe.target].name_suffix.lower()
     out = []
-    try:
-        entries = list(os.scandir(folder))
-    except OSError:
-        return []
-    for e in entries:
+    for e in watched_files(recipe):
         try:
-            if not e.is_file(follow_symlinks=False):
-                continue
             p = Path(e.path)
             if ignorable(p) or (suffix and p.stem.lower().endswith(suffix)):
                 continue

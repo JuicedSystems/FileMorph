@@ -946,6 +946,40 @@ def batches_run_in_parallel_and_keep_folder_structure():
     assert all(0 <= f <= 1 for _i, f in progress)
 
 
+@test
+def watch_subfolders_and_retries():
+    from filemorph.core import recipes as rc
+    from filemorph.core.converters import build_registry
+    from filemorph.ui.node import watch as wmod
+    _app()
+    d = fresh("watch_sub")
+    out = fresh("watch_sub_out")
+    (d / "2024" / "June").mkdir(parents=True)
+    r = rc.Recipe(name="Photos", target="jpg", watch_dir=str(d), watching=True, watch_subfolders=True,
+                  save_dir=str(out))
+    assert rc._clean_recipe(json.loads(json.dumps(rc.asdict(r)))).watch_subfolders
+    recipes = [r]
+    old = wmod.RETRY_AFTER
+    wmod.RETRY_AFTER = (1, 1)
+    svc = wmod.WatchService(build_registry(), lambda: recipes, ledger=rc.Ledger(TMP / "data" / "ledger-sub.json"))
+    try:
+        svc.ledger.baseline(r)
+        done = []
+        svc.converted.connect(lambda rr, src, outs, err: done.append((Path(src).name, err)))
+        svc.refresh()
+        photo((600, 400)).save(d / "2024" / "June" / "beach.png")
+        (d / "broken.png").write_bytes(b"\x89PNG not really")
+        assert _pump(40, lambda: len(done) == 2), done
+        assert (out / "2024" / "June" / "beach.jpg").exists(), list(out.rglob("*"))
+        broken = [e for n, e in done if n == "broken.png"]
+        assert broken and broken[0], done  # reported once, after the retries
+        _pump(4)
+        assert len(done) == 2, "a file that keeps failing must not be retried forever"
+    finally:
+        wmod.RETRY_AFTER = old
+        svc.stop()
+
+
 def main():
     flt = sys.argv[1] if len(sys.argv) > 1 else ""
     fails = 0

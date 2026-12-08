@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QFileSystemWatcher, QObject, QThread, QTimer, Signal, Slot
 
 from ...core.engine import convert_file
-from ...core.recipes import Ledger, Recipe, Settle, candidates, render_name
+from ...core.recipes import Ledger, Recipe, Settle, candidates, render_name, watched_dirs
 from ...core.registry import Cancelled, ConversionError
 from ..worker import writable_dir
 
 POLL_MS = 2000      # backstop for missed change notifications, and how settling is timed
 BURST_MS = 3500     # one tray message per burst of files
+RETRY_AFTER = (15, 90)  # seconds before a failed file is tried again (cloud sync, a scanner still holding it)
 
 
 class _Runner(QObject):
@@ -33,7 +35,16 @@ class _Runner(QObject):
     def run(self, recipe: Recipe, src: str, n: int):
         p = Path(src)
         try:
-            out_dir = writable_dir(Path(recipe.save_dir) if recipe.save_dir else p.parent)
+            if recipe.save_dir:
+                out = Path(recipe.save_dir)
+                try:  # with subfolders watched, results keep the same structure in the save folder
+                    rel = p.parent.relative_to(recipe.watch_dir)
+                    out = out / rel if str(rel) != "." else out
+                except ValueError:
+                    pass
+            else:
+                out = p.parent
+            out_dir = writable_dir(out)
             outs = convert_file(p, recipe.target, out_dir, dict(recipe.options), None, self.cancel_event,
                                 render_name(recipe.rename, p, n))
             self.done.emit(recipe.id, src, [str(o) for o in outs], "")
@@ -60,6 +71,7 @@ class WatchService(QObject):
         self._queue: list[tuple[str, str]] = []   # (recipe id, path) waiting
         self._busy: tuple[str, str] | None = None
         self._count: dict[str, list[int]] = {}    # recipe id -> [ok, failed] in this burst
+        self._retry: dict[tuple[str, str], tuple[int, float]] = {}  # failed file -> (tries, not before)
         self._n: dict[str, int] = {}
         self.fs = QFileSystemWatcher(self)
         self.fs.directoryChanged.connect(lambda *_: QTimer.singleShot(300, self.scan))
@@ -79,7 +91,7 @@ class WatchService(QObject):
 
     def refresh(self):
         """Recipes changed: watch exactly their folders."""
-        want = sorted({str(Path(r.watch_dir)) for r in self.watched()})
+        want = sorted({d for r in self.watched() for d in watched_dirs(r)})
         have = self.fs.directories()
         if have:
             self.fs.removePaths(have)
@@ -113,6 +125,9 @@ class WatchService(QObject):
         for r in self.watched():
             for p, st in candidates(r, self.registry, self.ledger):
                 key = (r.id, str(p))
+                waiting = self._retry.get(key)
+                if waiting and time.monotonic() < waiting[1]:
+                    continue
                 if key not in queued and self.settle.ready(p, st):
                     self._queue.append(key)
                     queued.add(key)
@@ -133,8 +148,17 @@ class WatchService(QObject):
     def _on_done(self, rid: str, src: str, outs: list, err: str):
         self._busy = None
         r = next((x for x in self.recipes_fn() if x.id == rid), None)
+        key = (rid, src)
+        if err and err != "Cancelled" and os.path.exists(src):
+            tries = self._retry.get(key, (0, 0.0))[0]
+            if tries < len(RETRY_AFTER):
+                # maybe only for now (OneDrive or the scanner still has it open): try again later
+                self._retry[key] = (tries + 1, time.monotonic() + RETRY_AFTER[tries])
+                self._next()
+                return
+        self._retry.pop(key, None)
         if err != "Cancelled":
-            # failures go in the ledger too: a file that can't convert isn't retried every 2 s
+            # final failures go in the ledger too: a file that can't convert isn't retried every 2 s
             self.ledger.add(rid, Path(src) if os.path.exists(src) else None, [Path(o) for o in outs])
             self.ledger.save()
             c = self._count.setdefault(rid, [0, 0])

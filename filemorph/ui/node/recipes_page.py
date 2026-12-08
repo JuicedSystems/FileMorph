@@ -243,6 +243,15 @@ class RecipePagesMixin:
         self.ed_watch_link = _LinkButton("")
         self.ed_watch_link.clicked.connect(lambda: self._pick_dir("watch"))
         f.addWidget(self.ed_watch_link)
+        self.ed_sub_row = QWidget()
+        sub_l = QHBoxLayout(self.ed_sub_row)
+        sub_l.setContentsMargins(0, 0, 0, 0)
+        sub_l.addWidget(_label("Include subfolders", 13, st.SOFT_TEXT), 1)
+        self.ed_sub = Switch()
+        self.ed_sub.setAccessibleName("Include subfolders")
+        self.ed_sub.setChecked(r.watch_subfolders)
+        sub_l.addWidget(self.ed_sub)
+        f.addWidget(self.ed_sub_row)
         self.ed_watch_note = _label("Files already in the folder are left alone. Runs while FileMorph is open; "
                                     "files added while it was closed are done when it starts.", 11, st.LABEL)
         self.ed_watch_note.setWordWrap(True)
@@ -312,6 +321,7 @@ class RecipePagesMixin:
         if wd:
             self.ed_watch_link.setText(f"{Path(wd).name or wd}  ·  change")
         self.ed_watch_note.setVisible(self.ed_watch.isChecked())
+        self.ed_sub_row.setVisible(self.ed_watch.isChecked())
         key = self.ed_target.currentData()
         if key:
             self.ed_example.setText("e.g. " + example_name(self.ed_rename.text(), key))
@@ -326,6 +336,7 @@ class RecipePagesMixin:
                       save_dir=(self._edit_dirs.get("save") or "") if self.ed_dir.isChecked() else "",
                       rename=self.ed_rename.text().strip(), watch_dir=wd,
                       watching=self.ed_watch.isChecked() and bool(wd), watch_since=r.watch_since, id=r.id,
+                      watch_subfolders=self.ed_sub.isChecked(),
                       sources=[s for s in r.sources if key in self._targets_of(s)])
 
     def _targets_of(self, src: str) -> set:
