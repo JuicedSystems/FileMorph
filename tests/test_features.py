@@ -512,7 +512,8 @@ def controller_recipes_scans_and_shrink_caption():
         assert c.panel.ed_target.currentData() == "shrink" and "shrink_strength" in c.panel.ed_opt_widgets
         c.panel.ed_rename.setText("{name} (small)")
         new = c.panel.editor_values()
-        assert new.name == "Smaller" and new.options == {"shrink_strength": "balanced"} and new.rename
+        assert new.name == "Smaller" and new.rename and new.options == {"shrink_strength": "balanced",
+                                                                        "strip_location": True}, new.options
         c._save_recipe(new)
         assert [x.name for x in rc.load()] == ["PNG to web JPG", "Smaller"]
         c._delete_recipe(new.id)
@@ -624,6 +625,70 @@ def trace_survives_a_fitting_bug():
     assert "<path" in out and trace_bw.LAST_ENGINE["name"] == "polygon (fallback)"
     convert_file(d / "rings.png", "trace", d / "o2")
     assert trace_bw.LAST_ENGINE["name"] == "subpixel"
+
+
+# ------------------------------------------------------------------ photo metadata
+def _exif_photo(path: Path, size=(1200, 800)):
+    from PIL import Image
+    ex = Image.Exif()
+    ex[0x0110] = "iPhone 15"
+    ex[0x0112] = 6  # stored sideways, shown upright
+    ex.get_ifd(0x8769)[0x9003] = "2024:06:01 10:00:00"
+    ex.get_ifd(0x8825)[1] = "N"
+    ex.get_ifd(0x8825)[2] = (34.0, 3.0, 0.0)
+    photo(size).save(path, quality=95, exif=ex)
+    os.utime(path, (1_000_000_000, 1_000_000_000))
+    return path
+
+
+def _meta(p: Path):
+    from PIL import Image
+    im = Image.open(p)
+    e = im.getexif()
+    return {"size": im.size, "model": e.get(0x0110), "taken": e.get_ifd(0x8769).get(0x9003),
+            "gps": bool(e.get_ifd(0x8825)), "mtime": int(p.stat().st_mtime)}
+
+
+@test
+def photos_keep_date_and_camera_but_not_location():
+    d = fresh("exif")
+    src = _exif_photo(d / "IMG_0001.jpg")
+    for tgt, opts in (("webp", {}), ("png", {}), ("avif", {}), ("shrink", {})):
+        m = _meta(convert_file(src, tgt, d / tgt, opts)[0])
+        assert m["model"] == "iPhone 15" and m["taken"] == "2024:06:01 10:00:00", (tgt, m)
+        assert not m["gps"], f"{tgt} kept the location"
+        assert m["size"][0] < m["size"][1], f"{tgt} lost the rotation: {m['size']}"
+        assert m["mtime"] == 1_000_000_000, f"{tgt} didn't keep the file date"
+    m = _meta(convert_file(src, "webp", d / "gps", {"strip_location": False})[0])
+    assert m["gps"], "Remove location off should keep GPS"
+    try:  # iPhone photo -> JPG, the classic case
+        import pillow_heif
+        from PIL import Image
+        heic = d / "IMG_0002.heic"
+        im = Image.open(src)
+        pillow_heif.from_pillow(im).save(heic, exif=im.getexif().tobytes())
+        m = _meta(convert_file(heic, "jpg", d / "heic")[0])
+        assert m["taken"] == "2024:06:01 10:00:00" and not m["gps"], m
+    except ImportError:
+        pass
+
+
+@test
+def images_resize_to_longest_side():
+    d = fresh("resize")
+    src = _exif_photo(d / "big.jpg", (3000, 2000))
+    out = convert_file(src, "resize", d / "o", {"max_side": 1080})
+    m = _meta(out[0])
+    assert out[0].name == "big - resized.jpg" and m["size"] == (720, 1080) and m["model"] == "iPhone 15", (out, m)
+    out = convert_file(src, "webp", d / "o1", {"max_side": 1080})
+    assert _meta(out[0])["size"] == (720, 1080)
+    try:
+        convert_file(out[0], "resize", d / "o3", {"max_side": 1920})
+        raise AssertionError("resizing up should be refused")
+    except ConversionError as e:
+        assert "already" in str(e)
+    out = convert_file(d / "big.jpg", "png", d / "o2", {"max_side": 4000})  # never scaled up
+    assert _meta(out[0])["size"] == (2000, 3000)
 
 
 def main():

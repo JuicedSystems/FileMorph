@@ -60,60 +60,66 @@ def _fit(im, side):
     return im
 
 
-def _save_photo(im, out, fmt: str, q: int, info: dict) -> None:
+def _save_photo(im, out, fmt: str, q: int, info: dict, exif: bytes | None = None) -> None:
     kw: dict = {}
     if info.get("icc_profile") and im.mode in ("RGB", "RGBA", "L", "LA"):
-        kw["icc_profile"] = info["icc_profile"]  # colours stay right; EXIF (and its thumbnail) goes
+        kw["icc_profile"] = info["icc_profile"]  # colours stay right
+    # EXIF (date taken, camera...) is kept; its embedded thumbnail is dropped (only weight)
+    from .images import save_with_exif
     if fmt == "jpg":
         if im.mode not in ("RGB", "L"):
             from .images import _flatten
             im = _flatten(im)
-        im.save(out, "JPEG", quality=q, optimize=True, progressive=True, subsampling=2, **kw)
+        save_with_exif(im, out, "JPEG", exif, quality=q, optimize=True, progressive=True, subsampling=2, **kw)
     elif fmt == "webp":
-        im.save(out, "WEBP", quality=q, method=6, **kw)
+        save_with_exif(im, out, "WEBP", exif, quality=q, method=6, **kw)
     elif fmt == "avif":
-        im.save(out, "AVIF", quality=q, **kw)
+        save_with_exif(im, out, "AVIF", exif, quality=q, **kw)
     elif fmt == "tiff":
         if im.mode in ("RGB", "L"):
-            im.save(out, "TIFF", compression="jpeg", quality=q, **kw)
+            save_with_exif(im, out, "TIFF", exif, compression="jpeg", quality=q, **kw)
         else:
-            im.save(out, "TIFF", compression="tiff_adobe_deflate", **kw)
+            save_with_exif(im, out, "TIFF", exif, compression="tiff_adobe_deflate", **kw)
     else:
         raise AssertionError(fmt)
 
 
 def shrink_photo(src: Path, dst: Path, ctx: Ctx):
     from PIL import ImageOps
-    from .images import _normalise_mode, open_image
+    from .images import _normalise_mode, keep_mtime, open_image, photo_exif
     im = open_image(src)
     info = dict(im.info)
+    exif = photo_exif(im, ctx)
     if getattr(im, "n_frames", 1) > 1 and ctx.src_fmt == "webp":
         raise ConversionError("Animated images can't be shrunk yet. Try converting it to MP4 instead.")
     q, side = _PHOTO[strength(ctx)]
     ctx.progress(0.2, "Making it smaller")
     im = _fit(_normalise_mode(ImageOps.exif_transpose(im) or im), side)
-    _save_photo(im, dst, ctx.src_fmt, q, info)
+    _save_photo(im, dst, ctx.src_fmt, q, info, exif)
     _check_smaller(src, dst)
+    keep_mtime(src, dst)
 
 
-def _png_bytes(im, palette: bool) -> bytes:
+def _png_bytes(im, palette: bool, exif: bytes | None = None) -> bytes:
     from PIL import Image
     buf = io.BytesIO()
     if palette and im.mode not in ("P", "1", "L"):
         im = im.convert("RGBA").quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
-    im.save(buf, "PNG", optimize=True)
+    from .images import save_with_exif
+    save_with_exif(im, buf, "PNG", exif, optimize=True)
     return buf.getvalue()
 
 
 def shrink_png(src: Path, dst: Path, ctx: Ctx):
-    from .images import _normalise_mode, open_image
+    from .images import _normalise_mode, open_image, photo_exif
     im = open_image(src)
+    exif = photo_exif(im, ctx)
     s = strength(ctx)
     ctx.progress(0.2, "Making it smaller")
     im = _fit(_normalise_mode(im), _PNG_SIDE[s])
-    data = _png_bytes(im, False)
+    data = _png_bytes(im, False, exif)
     if s != "light":  # a 256-colour palette, when it really pays (screenshots, logos, diagrams)
-        pal = _png_bytes(im, True)
+        pal = _png_bytes(im, True, exif)
         if len(pal) < len(data) * 0.7:
             data = pal
     dst.write_bytes(data)

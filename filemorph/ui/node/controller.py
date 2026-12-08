@@ -19,6 +19,7 @@ from ...core.formats import CATEGORIES, FORMATS, SUGGESTED, detect
 from ...core import recipes as rc
 from ...core import shell
 from ...core.converters.ocr import looks_scanned
+from ...core.converters.images import EXIF_TARGETS, RASTER_OUT, RESIZE_SIZES, SIZES
 from ...core.converters.shrink import human
 from ..main_window import open_path, reveal_path
 from ...core import proc
@@ -32,8 +33,9 @@ from .watch import WatchService
 MAX_FILES = 500
 PILL_MAX = 5
 RECIPE_CHIPS = 2   # at most this many recipe chips lead the pill
-QUALITY_TARGETS = {"jpg", "webp", "avif", "mp4", "mov", "mkv", "webm"}
+QUALITY_TARGETS = {"jpg", "webp", "avif", "mp4", "mov", "mkv", "webm", "resize"}
 _BUILTIN_PDF_LAYOUT = {"html_to_pdf", "doc_to_pdf", "sheet_to_pdf"}
+_PHOTO_SHRINK = {"jpg", "webp", "avif", "tiff", "png", "heic"}
 MENU_CSS = ("QMenu{background:#12141c;border:1px solid rgba(255,255,255,26);border-radius:12px;padding:6px;color:#eef0f6}"
             "QMenu::item{padding:8px 22px 8px 14px;border-radius:8px}"
             "QMenu::item:selected{background:rgba(255,255,255,20)}"
@@ -589,23 +591,21 @@ class MorphController(QObject):
         if dst == "shrink":
             out.append(("seg", "shrink_strength", "Strength", [("Light", "light"), ("Balanced", "balanced"),
                                                                ("Strong", "strong")], "balanced"))
+        if dst == "resize":
+            out.append(("seg", "max_side", "Longest side", RESIZE_SIZES, 1920))
+        raster_dst = dst in RASTER_OUT and dst != "ico"
+        if raster_dst and "image" in src_cats:
+            out.append(("seg", "max_side", "Size", SIZES, 0))
+        if "image" in src_cats and (dst in EXIF_TARGETS or dst == "resize"
+                                    or (dst == "shrink" and src_keys & _PHOTO_SHRINK)):
+            out.append(("switch", "strip_location", "Remove location", True))
         return out
 
     def _default_options(self, dst: str) -> dict:
         """Options for a one-click pill conversion: last-used values."""
-        opts = {}
-        for spec in self._options_for(dst):
-            kind, key = spec[0], spec[1]
-            if kind == "slider":
-                opts[key] = self._int_setting("quality", 90, 1, 100)
-            elif kind == "seg":
-                default = spec[4]
-                v = self.settings.value(f"opt_{key}", default)
-                try:
-                    opts[key] = type(default)(v)
-                except (TypeError, ValueError):
-                    opts[key] = default
-        return opts
+        from . import options as op
+        return {spec[1]: op.saved_value(spec, self.settings) for spec in self._options_for(dst)
+                if spec[1] not in op.BATCH_ONLY}
 
     # ------------------------------------------------------------- convert
     def _chip_picked(self, key: str):
@@ -661,7 +661,7 @@ class MorphController(QObject):
     def _conv_text(self, i: int) -> str:
         t = FORMATS[self.target].tag
         n = len(self.results)
-        verb = {"shrink": "Shrinking", "ocrpdf": "Reading"}.get(self.target)
+        verb = {"shrink": "Shrinking", "ocrpdf": "Reading", "resize": "Resizing"}.get(self.target)
         if verb:
             return f"{verb}…" if n == 1 else f"{verb} {i + 1} of {n}…"
         return f"Converting to {t}…" if n == 1 else f"Converting {i + 1} of {n} to {t}…"

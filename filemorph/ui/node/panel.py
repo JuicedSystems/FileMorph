@@ -9,7 +9,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient, QRegion)
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QScrollArea,
-                               QSizePolicy, QSlider, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
+                               QSizePolicy, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from ...core.formats import CATEGORIES, FORMATS
 from . import motion as mo
@@ -678,59 +678,15 @@ class PanelWindow(RecipePagesMixin, QWidget):
 
     def _tile_selected(self, key: str):
         self.selected = key
-        label = {"trace": "Trace to SVG", "shrink": "Shrink", "ocrpdf": "Make searchable PDF"}
+        label = {"trace": "Trace to SVG", "shrink": "Shrink", "ocrpdf": "Make searchable PDF", "resize": "Resize"}
         self.convert_btn.setText(label.get(key) or f"Convert to {FORMATS[key].tag}")
         _clear(self.opt_l)
         self.opt_widgets = {}
+        from . import options as op
         for spec in self._options_spec(key):
-            kind, skey, title = spec[0], spec[1], spec[2]
-            row = QWidget()
-            hl = QHBoxLayout(row)
-            hl.setContentsMargins(0, 0, 0, 0)
-            hl.addWidget(_label(title, 13, st.SOFT_TEXT))
-            hl.addStretch(1)
-            if kind == "switch":
-                sw = Switch()
-                sw.setChecked(bool(self._settings.value(f"opt_{skey}", False, type=bool)))
-                sw.toggled.connect(lambda on, k=skey: self._settings.setValue(f"opt_{k}", on))
-                hl.addWidget(sw)
-                self.opt_widgets[skey] = sw
-            elif kind == "slider":
-                s = QSlider(Qt.Horizontal)
-                s.setRange(50, 100)
-                s.setFixedWidth(150)
-                try:
-                    s.setValue(max(1, min(100, int(self._settings.value("quality", 90)))))
-                except (TypeError, ValueError):
-                    s.setValue(90)
-                s.setStyleSheet("QSlider::groove:horizontal{height:4px;background:rgba(255,255,255,40);border-radius:2px}"
-                                f"QSlider::sub-page:horizontal{{background:{st.SWITCH_ON};border-radius:2px}}"
-                                "QSlider::handle:horizontal{background:#fff;width:16px;height:16px;margin:-6px 0;border-radius:8px}")
-                val = _label(str(s.value()), 12, st.DIM)
-                val.setFont(st.font(12, 600, mono=True))
-                val.setFixedWidth(28)
-                s.valueChanged.connect(lambda x, lb=val: (lb.setText(str(x)), self._settings.setValue("quality", x)))
-                s.setCursor(Qt.PointingHandCursor)
-                hl.addWidget(s)
-                hl.addWidget(val)
-                self.opt_widgets[skey] = s
-            elif kind == "seg":
-                choices, default = spec[3], spec[4]
-                saved = self._settings.value(f"opt_{skey}", default)
-                try:
-                    saved = type(default)(saved)
-                except (TypeError, ValueError):
-                    saved = default
-                grp = QButtonGroup(row)
-                for text, value in choices:
-                    b = _SegButton(text, value)
-                    b.setChecked(value == saved)
-                    grp.addButton(b)
-                    hl.addWidget(b)
-                if not grp.checkedButton():
-                    grp.buttons()[0].setChecked(True)
-                grp.buttonClicked.connect(lambda b, k=skey: self._settings.setValue(f"opt_{k}", b.value))
-                self.opt_widgets[skey] = grp
+            row, get = op.make_row(spec, op.saved_value(spec, self._settings),
+                                   lambda v, sp=spec: op.remember(sp, self._settings, v))
+            self.opt_widgets[spec[1]] = get
             self.opt_l.addWidget(row)
 
     def _convert(self):
@@ -739,15 +695,8 @@ class PanelWindow(RecipePagesMixin, QWidget):
 
     def _gather(self) -> tuple[dict, bool]:
         """Options as the All formats page shows them, and whether to combine into one PDF."""
-        opts, combine = {}, False
-        for k, w in self.opt_widgets.items():
-            if isinstance(w, QSlider):
-                opts[k] = w.value()
-            elif isinstance(w, Switch):
-                if k == "combine":
-                    combine = w.isChecked()
-            elif isinstance(w, QButtonGroup) and w.checkedButton():
-                opts[k] = w.checkedButton().value
+        opts = {k: get() for k, get in self.opt_widgets.items()}
+        combine = bool(opts.pop("combine", False))
         return opts, combine
 
     # ------------------------------------------------------------- updates page

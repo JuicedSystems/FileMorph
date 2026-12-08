@@ -11,7 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLineEdit,
-                               QScrollArea, QSlider, QVBoxLayout, QWidget)
+                               QScrollArea, QVBoxLayout, QWidget)
 
 from ...core.formats import CATEGORIES, FORMATS
 from ...core.recipes import RENAME_HELP, Recipe, default_name, example_name
@@ -273,52 +273,19 @@ class RecipePagesMixin:
         self.ed_name.setFocus()
 
     def _target_changed(self, initial: bool = False):
-        from .panel import _SegButton, _clear, _label
+        from .panel import _clear
         key = self.ed_target.currentData()
         if not self.ed_name.text().strip() or not initial:
             self.ed_name.setPlaceholderText(default_name(key))
         _clear(self.ed_opts)
         self.ed_opt_widgets = {}
         values = self._editing.options if initial or key == self._editing.target else {}
+        from . import options as op
         for spec in self._options_fn(key):
-            kind, skey, title = spec[0], spec[1], spec[2]
-            if kind == "switch":
-                continue  # "combine into one PDF" is a choice for one batch, not a recipe
-            row = QWidget()
-            hl = QHBoxLayout(row)
-            hl.setContentsMargins(0, 0, 0, 0)
-            hl.addWidget(_label(title, 13, st.SOFT_TEXT))
-            hl.addStretch(1)
-            if kind == "slider":
-                s = QSlider(Qt.Horizontal)
-                s.setRange(50, 100)
-                s.setFixedWidth(130)
-                try:
-                    s.setValue(int(values.get(skey, 90)))
-                except (TypeError, ValueError):
-                    s.setValue(90)
-                s.setStyleSheet("QSlider::groove:horizontal{height:4px;background:rgba(255,255,255,40);border-radius:2px}"
-                                f"QSlider::sub-page:horizontal{{background:{st.SWITCH_ON};border-radius:2px}}"
-                                "QSlider::handle:horizontal{background:#fff;width:16px;height:16px;margin:-6px 0;"
-                                "border-radius:8px}")
-                val = _label(str(s.value()), 12, st.DIM)
-                val.setFixedWidth(28)
-                s.valueChanged.connect(lambda x, lb=val: lb.setText(str(x)))
-                hl.addWidget(s)
-                hl.addWidget(val)
-                self.ed_opt_widgets[skey] = s
-            elif kind == "seg":
-                choices, default = spec[3], spec[4]
-                cur = values.get(skey, default)
-                grp = QButtonGroup(row)
-                for text, value in choices:
-                    b = _SegButton(text, value)
-                    b.setChecked(value == cur)
-                    grp.addButton(b)
-                    hl.addWidget(b)
-                if not grp.checkedButton():
-                    grp.buttons()[0].setChecked(True)
-                self.ed_opt_widgets[skey] = grp
+            if spec[1] in op.BATCH_ONLY:
+                continue
+            row, get = op.make_row(spec, values.get(spec[1], op.default_of(spec)), slider_width=130)
+            self.ed_opt_widgets[spec[1]] = get
             self.ed_opts.addWidget(row)
         self.ed_opts_host.setVisible(bool(self.ed_opt_widgets))
         self._sync_editor()
@@ -353,12 +320,7 @@ class RecipePagesMixin:
         """The recipe as the editor currently shows it."""
         r = self._editing
         key = self.ed_target.currentData()
-        opts = {}
-        for k, w in self.ed_opt_widgets.items():
-            if isinstance(w, QSlider):
-                opts[k] = w.value()
-            elif isinstance(w, QButtonGroup) and w.checkedButton():
-                opts[k] = w.checkedButton().value
+        opts = {k: get() for k, get in self.ed_opt_widgets.items()}
         wd = self._edit_dirs.get("watch") or ""
         return Recipe(name=self.ed_name.text().strip() or default_name(key), target=key, options=opts,
                       save_dir=(self._edit_dirs.get("save") or "") if self.ed_dir.isChecked() else "",

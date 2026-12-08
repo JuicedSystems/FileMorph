@@ -38,6 +38,9 @@ def validate(p: Path, fmt: str) -> str | None:
                 if not d[0].get_text().strip():
                     return "searchable PDF has no text layer"
             return None
+        if fmt == "resize":
+            fmt = p.suffix[1:].lower()
+            fmt = {"jpeg": "jpg", "tif": "tiff"}.get(fmt, fmt)
         if fmt == "shrink":
             fmt = p.suffix[1:].lower()
             fmt = {"jpeg": "jpg", "tif": "tiff", "m4v": "mp4"}.get(fmt, fmt)
@@ -99,6 +102,8 @@ def validate(p: Path, fmt: str) -> str | None:
     return None
 
 
+# Options a target needs to do something useful with the small generated samples
+MATRIX_OPTS = {"resize": {"max_side": 64}}
 SOURCES: dict[str, Path] = {}  # shrunk output name -> original, for the "is it smaller" check
 SCAN_WORDS = ("INVOICE", "Northwind", "Widget", "Gadget", "149.00")
 
@@ -112,7 +117,7 @@ def one(sample: str, dst: str, out_root: str):
     out.mkdir(parents=True, exist_ok=True)
     t = time.time()
     try:
-        files = convert_file(src, dst, out, {})
+        files = convert_file(src, dst, out, dict(MATRIX_OPTS.get(dst, {})))
         for f in files:
             SOURCES[f.name] = src
         errs = [e for f in files if (e := validate(f, dst))]

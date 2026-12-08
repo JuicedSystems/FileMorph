@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import os
 from pathlib import Path
 
 from PIL import Image, ImageOps, features
@@ -82,18 +83,114 @@ def _prep(im: Image.Image, dst: str) -> Image.Image:
     return im
 
 
+# ------------------------------------------------------------------ metadata
+EXIF_TARGETS = {"jpg", "png", "webp", "tiff", "avif"}   # formats that carry EXIF
+_GPS_IFD, _EXIF_IFD, _INTEROP_IFD, _ORIENTATION = 0x8825, 0x8769, 0xA005, 0x0112
+
+
+def photo_exif(im: Image.Image, ctx: Ctx | None = None, strip_location: bool | None = None) -> bytes | None:
+    """The source's EXIF (date taken, camera, lens, exposure...) ready to write on the converted
+    pixels: orientation reset (the pixels are already turned upright) and, unless the user turned
+    "Remove location" off, without the GPS block. None when there's nothing worth keeping."""
+    try:
+        src = im.getexif()
+    except Exception:
+        return None
+    if not src:
+        return None
+    if strip_location is None:
+        strip_location = bool(ctx.opt("strip_location", True)) if ctx is not None else True
+    try:
+        for ifd in (_EXIF_IFD, _INTEROP_IFD, _GPS_IFD):  # load the sub-blocks so they are written back
+            try:
+                src.get_ifd(ifd)
+            except (KeyError, ValueError):
+                pass  # not there (Pillow raises instead of returning {} for some)
+        exif = Image.Exif()  # a copy: the image's own EXIF must keep its orientation for exif_transpose
+        exif.load(src.tobytes())
+        for ifd in (_EXIF_IFD, _INTEROP_IFD, _GPS_IFD):
+            try:
+                exif.get_ifd(ifd)
+            except (KeyError, ValueError):
+                pass
+        if strip_location:
+            exif.pop(_GPS_IFD, None)
+        if _ORIENTATION in exif:
+            exif[_ORIENTATION] = 1
+        data = exif.tobytes()
+    except Exception:
+        return None  # damaged EXIF: convert the picture anyway, without it
+    return data if len(data) > 8 else None
+
+
+def flat_exif(data: bytes | None) -> bytes | None:
+    """TIFF (libtiff) can't take EXIF sub-blocks: keep camera and date in the main block instead."""
+    if not data:
+        return None
+    try:
+        e = Image.Exif()
+        e.load(data)
+        taken = None
+        try:
+            taken = e.get_ifd(_EXIF_IFD).get(0x9003)  # DateTimeOriginal
+        except (KeyError, ValueError):
+            pass
+        flat = Image.Exif()
+        for tag in (0x010F, 0x0110, 0x0131, 0x0132, 0x013B, 0x8298):  # make, model, software, date, artist, ©
+            if tag in e and isinstance(e[tag], str):
+                flat[tag] = e[tag]
+        if taken:
+            flat[0x0132] = taken
+        out = flat.tobytes()
+        return out if len(flat) else None
+    except Exception:
+        return None
+
+
+def save_with_exif(im: Image.Image, dst, fmt: str, exif: bytes | None, **kw) -> None:
+    """Save, carrying EXIF when the format and its encoder accept it; never fail over metadata."""
+    if exif and fmt == "TIFF":
+        exif = flat_exif(exif)
+    if exif:
+        try:
+            im.save(dst, fmt, exif=exif, **kw)
+            return
+        except Exception:
+            pass
+    im.save(dst, fmt, **kw)
+
+
+def keep_mtime(src: Path, dst: Path) -> None:
+    """Photo apps fall back to the file's date when EXIF has none: keep the original's."""
+    try:
+        st = src.stat()
+        os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+    except OSError:
+        pass
+
+
+SIZES = [("Full", 0), ("3840", 3840), ("2560", 2560), ("1920", 1920), ("1080", 1080)]
+
+
+def fit_size(im: Image.Image, side: int) -> Image.Image:
+    """Scale down so the longest side is at most `side` pixels (0 = keep). Never scales up."""
+    if side and max(im.size) > side:
+        im = im.copy()
+        im.thumbnail((side, side), Image.LANCZOS)
+    return im
+
+
 def raster_to_raster(src: Path, dst: Path, ctx: Ctx):
     target = ctx.dst_fmt
     im = open_image(src)
     q = int(ctx.opt("quality", 90))
+    side = int(ctx.opt("max_side", 0) or 0)
     animated = getattr(im, "n_frames", 1) > 1 and target in ("gif", "webp")
+    exif = photo_exif(im, ctx) if target in EXIF_TARGETS and not animated else None
 
     kw: dict = {}
     if target == "jpg":
         kw = dict(quality=q, optimize=True, progressive=True, subsampling=0 if q >= 90 else 2)
-        # keep an RGB/greyscale profile; a CMYK profile must never be attached to the converted RGB pixels
-        if im.info.get("icc_profile") and im.mode in ("RGB", "RGBA", "L", "LA", "P"):
-            kw["icc_profile"] = im.info["icc_profile"]
     elif target == "webp":
         kw = dict(quality=q, method=5)
     elif target == "avif":
@@ -111,23 +208,28 @@ def raster_to_raster(src: Path, dst: Path, ctx: Ctx):
         square.resize((256, 256), Image.LANCZOS).save(dst, "ICO", sizes=sizes)
         return
     elif target == "gif" and not animated:
-        im = _prep(im, target)
+        im = fit_size(_prep(im, target), side)
         if im.mode not in ("P", "L"):
             im = im.convert("RGBA").quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
+    # keep an RGB/greyscale colour profile; a CMYK one must never be attached to the converted RGB pixels
+    if target in EXIF_TARGETS and im.info.get("icc_profile") and im.mode in ("RGB", "RGBA", "L", "LA", "P"):
+        kw["icc_profile"] = im.info["icc_profile"]
 
     if animated:
         frames, durations = [], []
         for i in range(im.n_frames):
             im.seek(i)
-            frames.append(im.convert("RGBA"))
+            frames.append(fit_size(im.convert("RGBA"), side))
             durations.append(im.info.get("duration", 100))
         frames[0].save(dst, _PIL_NAME[target], save_all=True, append_images=frames[1:],
                        duration=durations, loop=im.info.get("loop", 0), disposal=2, **kw)
         return
-    out = _prep(im, target)
+    out = fit_size(_prep(im, target), side)
     if "icc_profile" in kw and not _icc_matches(kw["icc_profile"], out.mode):
         del kw["icc_profile"]  # e.g. a greyscale profile on pixels that became RGB
-    out.save(dst, _PIL_NAME[target], **kw)
+    save_with_exif(out, dst, _PIL_NAME[target], exif, **kw)
+    if exif:
+        keep_mtime(src, dst)
 
 
 def _icc_matches(profile: bytes, mode: str) -> bool:
@@ -137,6 +239,39 @@ def _icc_matches(profile: bytes, mode: str) -> bool:
     if space == b"RGB ":
         return mode in ("RGB", "RGBA", "P")
     return False
+
+
+RESIZE_SOURCES = ["jpg", "png", "webp", "avif", "tiff", "bmp", "heic"]
+RESIZE_SIZES = [("3840", 3840), ("2560", 2560), ("1920", 1920), ("1080", 1080), ("720", 720)]
+
+
+def resize_image(src: Path, dst: Path, ctx: Ctx):
+    """Same picture, same format, fewer pixels (longest side). HEIC can't be written, so it becomes JPG."""
+    im = open_image(src)
+    side = int(ctx.opt("max_side", 1920) or 1920)
+    if max(im.size) <= side:
+        raise ConversionError(f"{src.name} is already {max(im.size)} px or smaller. Pick a smaller size.")
+    exif = photo_exif(im, ctx)
+    fmt = ctx.src_fmt
+    q = int(ctx.opt("quality", 90))
+    out = fit_size(_prep(im, "jpg" if fmt in ("jpg", "heic") else fmt), side)
+    kw: dict = {}
+    if im.info.get("icc_profile") and _icc_matches(im.info["icc_profile"], out.mode):
+        kw["icc_profile"] = im.info["icc_profile"]
+    name = {"heic": "JPEG"}.get(fmt) or _PIL_NAME[fmt]
+    if name == "JPEG":
+        kw.update(quality=q, optimize=True, progressive=True, subsampling=0 if q >= 90 else 2)
+    elif name in ("WEBP", "AVIF"):
+        kw.update(quality=q)
+    elif name == "PNG":
+        kw.update(optimize=True)
+    elif name == "TIFF":
+        kw.update(compression="tiff_lzw")
+    if fmt == "heic":
+        dst = dst.with_suffix(".jpg")
+    save_with_exif(out, dst, name, exif if name != "BMP" else None, **kw)
+    keep_mtime(src, dst)
+    return [dst]
 
 
 def raster_to_svg(src: Path, dst: Path, ctx: Ctx):
@@ -218,3 +353,4 @@ def register(reg: Registry) -> None:
     reg.add("svg", "png", svg_to_png, cost=0.5, label="Rendering SVG")
     reg.add("svg", "pdf", svg_to_pdf, label="Converting SVG")
     reg.add(RASTER_IN, "pdf", image_to_pdf, cost=1.0, label="Building PDF")
+    reg.add(RESIZE_SOURCES, "resize", resize_image, label="Resizing image")
