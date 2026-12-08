@@ -807,6 +807,24 @@ def office_help_redetect_and_simple_layout_caption():
         office.redetect()
 
 
+@test
+def ocr_reads_chinese_and_japanese_scans():
+    import pymupdf
+    d = fresh("ocr_cjk")
+    doc = pymupdf.open()
+    pg = doc.new_page(width=600, height=220)
+    pg.insert_text((40, 80), "发票编号 4417 北风公司", fontname="china-s", fontsize=28)
+    pg.insert_text((40, 160), "請求書 合計 1,250円", fontname="japan", fontsize=28)
+    scan = pymupdf.open()
+    sp = scan.new_page(width=600, height=220)
+    sp.insert_image(sp.rect, stream=pg.get_pixmap(dpi=200).tobytes("png"))
+    scan.save(d / "scan.pdf")
+    text = convert_file(d / "scan.pdf", "txt", d / "o")[0].read_text(encoding="utf-8")
+    assert "北风公司" in text and "請求書" in text and "1,250" in text, text
+    with pymupdf.open(convert_file(d / "scan.pdf", "ocrpdf", d / "o2")[0]) as p:
+        assert "北风公司" in p[0].get_text() and p[0].search_for("請求書"), p[0].get_text()
+
+
 def main():
     flt = sys.argv[1] if len(sys.argv) > 1 else ""
     fails = 0

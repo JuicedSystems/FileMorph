@@ -107,7 +107,7 @@ them **on your PC** (no upload, no account) whenever you convert one to Word, Ex
 - Photos of receipts, letters and whiteboards → **TXT**, **DOCX** or **XLSX**
 
 Drop a scanned PDF and **OCR** is the first choice offered. Pages that already have text are
-left exactly as they are. Reads English and about 50 other Latin-script languages.
+left exactly as they are. Reads English and about 50 other Latin-script languages, plus Chinese (simplified and traditional) and Japanese, with no setup or download.
 
 ## SHRINK: same file, smaller
 

@@ -48,6 +48,17 @@ def engine():
     return eng
 
 
+_FULLWIDTH = {c: c - 0xFEE0 for r in ((0xFF10, 0xFF19), (0xFF21, 0xFF3A), (0xFF41, 0xFF5A)) for c in range(r[0], r[1] + 1)}
+
+
+def _tidy(text: str) -> str:
+    """The OCR model sometimes reads digits and Latin letters as their full-width forms (１, Ａ):
+    make them plain, and a full-width comma or point between digits a normal one (1，250 -> 1,250)."""
+    import re
+    text = text.translate(_FULLWIDTH)
+    return re.sub(r"(?<=\d)[，．](?=\d)", lambda m: "," if m[0] == "，" else ".", text)
+
+
 def read_image(im) -> list[Line]:
     """Text lines in a PIL image, top to bottom, in pixel coordinates."""
     import numpy as np
@@ -56,7 +67,7 @@ def read_image(im) -> list[Line]:
         res = engine()(arr)
     lines = []
     for box, text, score in zip(res.boxes if res.boxes is not None else [], res.txts or (), res.scores or ()):
-        text = (text or "").strip()
+        text = _tidy((text or "").strip())
         if not text or score < MIN_SCORE or (len(text) <= 2 and score < 0.85):
             continue  # unsure, or a speck on a photo read as a letter
         xs, ys = [p[0] for p in box], [p[1] for p in box]
@@ -192,18 +203,41 @@ def blocks(lines: list[Line]) -> list[tuple]:
     return out
 
 
+def _script(text: str) -> str:
+    """Which built-in CJK font a line needs: "korea" (Hangul), "japan" (kana), "china-s" (Han), or ""."""
+    han = False
+    for ch in text:
+        o = ord(ch)
+        if 0xAC00 <= o <= 0xD7AF or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F:
+            return "korea"
+        if 0x3040 <= o <= 0x30FF or 0x31F0 <= o <= 0x31FF or 0xFF65 <= o <= 0xFF9F:
+            return "japan"
+        if 0x4E00 <= o <= 0x9FFF or 0x3400 <= o <= 0x4DBF or 0xF900 <= o <= 0xFAFF or 0x3000 <= o <= 0x303F \
+                or 0xFF00 <= o <= 0xFF64:
+            han = True
+    return "china-s" if han else ""
+
+
 def _font_for(text: str) -> tuple[str, str | None]:
-    """Base-14 Helvetica covers Western text; anything else uses a Windows Unicode font."""
+    """Base-14 Helvetica covers Western text; Chinese/Japanese/Korean use the CJK fonts built into
+    PyMuPDF (so they work on every PC); other scripts use a Windows Unicode font."""
     try:
         text.encode("cp1252")
         return "helv", None
     except UnicodeEncodeError:
         pass
+    cjk = _script(text)
+    if cjk:
+        return cjk, None
     windir = os.environ.get("WINDIR", r"C:\Windows")
-    for name in ("arialuni.ttf", "segoeui.ttf", "arial.ttf", "msyh.ttc"):
+    for name in ("arialuni.ttf", "segoeui.ttf", "arial.ttf"):
         f = Path(windir) / "Fonts" / name
         if f.exists():
             return "F" + Path(name).stem[:6], str(f)
+    for f in (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+              Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf")):
+        if f.exists():
+            return "Fdejavu" if "dejavu" in str(f).lower() else "Farialu", str(f)
     return "helv", None
 
 
