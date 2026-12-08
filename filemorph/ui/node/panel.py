@@ -2,14 +2,13 @@
 save toggle — plus an "All formats" page for everything that doesn't fit the node's pill."""
 from __future__ import annotations
 
-import math
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient, QRegion)
-from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QScrollArea,
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QScrollArea,
                                QSizePolicy, QSlider, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from ...core.formats import CATEGORIES, FORMATS

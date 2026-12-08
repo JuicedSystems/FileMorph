@@ -1,0 +1,101 @@
+name: CI
+
+# Every push and pull request: lint, the feature tests and the full conversion matrix on Linux,
+# and a real Windows build with the frozen self-test. Releases (build-windows.yml) run on tags.
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check .
+
+  tests-linux:
+    # Newest library versions allowed by requirements.txt: breakage from an upcoming release shows
+    # up here first, before it can reach the lock file.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System libraries for Qt (offscreen)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-dejavu-core
+      - run: pip install -r requirements.txt
+      - name: Feature tests
+        run: python tests/test_features.py
+      - name: Conversion matrix
+        run: |
+          python tests/make_samples.py tests/_samples
+          python tests/run_matrix.py tests/_samples tests/_out --jobs 4
+
+  windows-build:
+    # The exact locked versions a release uses, built and self-tested as users get them.
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install (locked)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ErrorActionPreference = "Stop"
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
+          python packaging/make_version_info.py
+      - name: Feature tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:QT_QPA_PLATFORM = "offscreen"
+          python tests/test_features.py
+      - name: Build (PyInstaller)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ErrorActionPreference = "Stop"
+          python packaging/make_icon.py
+          pyinstaller packaging/filemorph.spec --noconfirm --clean
+      - name: Self-test the frozen app
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD "selftest.json"
+          $p = Start-Process (Join-Path $PWD "dist\FileMorph\FileMorph.exe") -ArgumentList "--selftest","`"$report`"" -WorkingDirectory $PWD -PassThru
+          $null = $p.Handle; $p.WaitForExit()
+          if (-not (Test-Path $report)) {
+            Get-Content (Join-Path $env:LOCALAPPDATA "FileMorph\logs\crash.log") -ErrorAction SilentlyContinue
+            throw "Frozen app wrote no self-test report" }
+          python packaging/check_selftest.py $report
+          if ($LASTEXITCODE -ne 0) { throw "Frozen self-test failed" }
+      - name: App size by folder
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\FileMorph\_internal -Directory | ForEach-Object {
+            [pscustomobject]@{ MB = [math]::Round((Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1); Folder = $_.Name } } |
+            Sort-Object MB -Descending | Select-Object -First 25 | Format-Table -AutoSize

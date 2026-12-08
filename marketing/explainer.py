@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSettings, Qt  # noqa: E402
-from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter,  # noqa: E402
+from PySide6.QtGui import (QBrush, QColor, QFontMetricsF, QImage, QLinearGradient, QPainter,  # noqa: E402
                            QPainterPath, QPen, QRadialGradient)
 from PySide6.QtWidgets import QApplication  # noqa: E402
 

@@ -54,7 +54,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true   # fail on any failing line, not just the last
           $ErrorActionPreference = "Stop"
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          # exact, hash-checked versions (requirements.lock), so a release never picks up an untested library
+          pip install --require-hashes -r requirements.lock
           python packaging/make_version_info.py
 
       - name: Conversion test matrix

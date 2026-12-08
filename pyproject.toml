@@ -1,0 +1,42 @@
+[project]
+name = "filemorph"
+dynamic = ["version"]
+description = "Drag-and-drop file converter for Windows: documents, PDF, spreadsheets, slides, images, audio and video, fully offline."
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.11"
+authors = [{ name = "Juiced Systems" }]
+
+[project.urls]
+Homepage = "https://github.com/JuicedSystems/FileMorph"
+Issues = "https://github.com/JuicedSystems/FileMorph/issues"
+
+[project.scripts]
+filemorph = "filemorph.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "filemorph.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["filemorph*"]
+
+# Dependencies live in requirements.txt (ranges) and requirements.lock (exact, hashed: what releases
+# are built from). Regenerate the lock with:  python packaging/lock.py
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["marketing/howto"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = [
+  "E501",  # long lines are allowed where they read better
+  "E702",  # compact one-line paint code
+  "E731", "E741", "E402",
+  "B008", "B905",
+  "B023",  # closures here are called inside the loop iteration that defines them
+]
+
+[tool.ruff.lint.per-file-ignores]
+"marketing/*" = ["B007", "F841"]

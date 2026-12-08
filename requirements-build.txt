@@ -1,0 +1,4 @@
+# Build tools, pinned: a new PyInstaller or hooks release must never change a release build silently
+# (pyinstaller-hooks-contrib 2026.10 once broke the packaged app). Bump on purpose, then re-lock.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11

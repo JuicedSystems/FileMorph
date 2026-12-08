@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Library ranges in requirements.txt. After merging a bump, re-run `python packaging/lock.py`
+  # so release builds (which install requirements.lock) pick it up.
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

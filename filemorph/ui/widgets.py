@@ -1,11 +1,10 @@
 """Custom-painted widgets. Everything is drawn with QPainter so it's crisp at any DPI."""
 from __future__ import annotations
 
-import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal, Property, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QAbstractButton, QLayout, QSizePolicy, QWidget, QWidgetItem
+from PySide6.QtWidgets import QAbstractButton, QLayout, QWidget
 
 from . import theme as th
 from ..core.formats import FORMATS

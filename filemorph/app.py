@@ -145,7 +145,7 @@ def selftest(report: Path) -> int:
 
         def ui_imports():
             from .ui.node import controller  # noqa: F401  (catches missing UI modules / fonts)
-            from .ui.node import style
+            from .ui.node import style  # noqa: F401
             base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "assets" / "fonts"
             if not list(base.glob("*.ttf")):
                 raise RuntimeError(f"fonts missing in {base}")

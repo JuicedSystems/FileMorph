@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QCoreApplication, QPoint, QPointF, QRectF, QSettings, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QRadialGradient  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QRadialGradient  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 DPR = 2

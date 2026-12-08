@@ -31,7 +31,6 @@ def read_sheets(src: Path, fmt: str) -> dict:
                     delim = csv.Sniffer().sniff(text[:20000], delimiters=",;\t|").delimiter
                 except csv.Error:
                     delim = ","
-            import io
             sheets = {src.stem[:31] or "Sheet1": _read_delimited(text, delim)}
             # ';'-separated files often come from locales that write decimals as 1,5 (decided per column)
             sheets = {k: _infer_numbers(v, semicolon=delim == ";") for k, v in sheets.items()}
@@ -243,7 +242,7 @@ def sheet_convert(src: Path, dst: Path, ctx: Ctx):
                 df.to_excel(w, sheet_name=sn, index=False)
     elif d in ("csv", "tsv"):
         outs = _multi_paths(dst, [str(k) for k in sheets])
-        for (name, df), out in zip(sheets.items(), outs):
+        for df, out in zip(sheets.values(), outs):
             # utf-8-sig so Excel opens accented characters correctly
             _tidy_dates(df).to_csv(out, index=False, sep="," if d == "csv" else "\t", encoding="utf-8-sig")
         return outs

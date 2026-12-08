@@ -281,7 +281,7 @@ class _ProfileLock:
             except OSError:
                 if time.monotonic() - start > timeout:
                     self.release()
-                    raise ConversionError("LibreOffice is busy with another conversion. Try again in a moment.")
+                    raise ConversionError("LibreOffice is busy with another conversion. Try again in a moment.") from None
                 try:
                     ctx.check_cancel()
                 except BaseException:

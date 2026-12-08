@@ -29,7 +29,7 @@ if (-not (Test-Path .venv)) {
 $py = ".venv\Scripts\python.exe"
 & $py -m pip install --upgrade pip
 Check "Upgrading pip"
-& $py -m pip install -r requirements.txt pyinstaller
+& $py -m pip install --require-hashes -r requirements.lock
 Check "Installing requirements"
 & $py packaging\make_version_info.py
 Check "Writing version info"
