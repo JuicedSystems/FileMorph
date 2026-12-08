@@ -65,6 +65,16 @@ def remember(spec, settings, value) -> None:
         settings.setValue(settings_key(spec), value)
 
 
+class _getter:
+    """Reads an option row's current value: get(). `.widget` is the control (for tests and focus)."""
+
+    def __init__(self, fn, widget):
+        self._fn, self.widget = fn, widget
+
+    def __call__(self):
+        return self._fn()
+
+
 def make_row(spec, value, on_change: Callable | None = None, slider_width: int = 150):
     """(row widget, getter) for one option."""
     from .panel import Switch, _label, _SegButton
@@ -82,7 +92,7 @@ def make_row(spec, value, on_change: Callable | None = None, slider_width: int =
         w.setChecked(bool(value))
         w.toggled.connect(lambda on: changed(bool(on)))
         hl.addWidget(w)
-        return row, lambda: w.isChecked()
+        return row, _getter(lambda: w.isChecked(), w)
     if kind == "slider":
         s = QSlider(Qt.Horizontal)
         s.setAccessibleName(title)
@@ -100,7 +110,7 @@ def make_row(spec, value, on_change: Callable | None = None, slider_width: int =
         s.setCursor(Qt.PointingHandCursor)
         hl.addWidget(s)
         hl.addWidget(val)
-        return row, s.value
+        return row, _getter(s.value, s)
     if kind == "seg":
         grp = QButtonGroup(row)
         for text, v in spec[3]:
@@ -112,7 +122,7 @@ def make_row(spec, value, on_change: Callable | None = None, slider_width: int =
         if not grp.checkedButton():
             grp.buttons()[0].setChecked(True)
         grp.buttonClicked.connect(lambda b: changed(b.value))
-        return row, lambda: grp.checkedButton().value if grp.checkedButton() else default_of(spec)
+        return row, _getter(lambda: grp.checkedButton().value if grp.checkedButton() else default_of(spec), grp)
     if kind == "text":
         from .recipes_page import _field
         e = _field(QLineEdit(str(value)))
@@ -122,5 +132,5 @@ def make_row(spec, value, on_change: Callable | None = None, slider_width: int =
         e.setFixedHeight(32)
         e.textChanged.connect(changed)
         hl.addWidget(e)
-        return row, lambda: e.text().strip()
+        return row, _getter(lambda: e.text().strip(), e)
     raise ValueError(kind)

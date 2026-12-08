@@ -150,7 +150,7 @@ def main():
     pump(0.4)
     shot("10_all_formats", [c.panel])
     # convert from the panel: combine into one PDF
-    c.panel.opt_widgets["combine"].setChecked(True)
+    c.panel.opt_widgets["combine"].widget.setChecked(True)
     c.panel._convert()
     t0 = time.time()
     while c.node.mode == "converting" and time.time() - t0 < 60:

@@ -13,17 +13,11 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
 from ... import __version__
 from ...core.converters import build_registry
-from ...core.updater import Updater, UpdateError, human_size
+from ...core.updater import Updater
 from ...core.converters import office
 from ...core.formats import CATEGORIES, FORMATS, SUGGESTED, detect
 from ...core import recipes as rc
-from ...core import shell
 from ...core.converters.ocr import looks_scanned
-from ...core.converters.images import EXIF_TARGETS, RASTER_OUT, RESIZE_SIZES, SIZES
-from ...core.converters.documents import default_paper
-from ...core.converters.media import GIF_LENGTHS
-from ...core.converters.pages import PAGES_HELP, ROTATIONS, SPLIT_EVERY
-from ...core.converters.shrink import TARGETS as SHRINK_TARGETS
 from ...core.converters.shrink import human
 from ..os_helpers import open_path, open_url, reveal_path
 from ...core import proc
@@ -34,21 +28,14 @@ from .panel import PanelWindow, paint_orb
 from .updates import UpdateRunner
 from .watch import WatchService
 
-REPO_URL = "https://github.com/JuicedSystems/FileMorph"
-MAX_FILES = 500
-PILL_MAX = 5
-RECIPE_CHIPS = 2   # at most this many recipe chips lead the pill
-QUALITY_TARGETS = {"jpg", "webp", "avif", "mp4", "mov", "mkv", "webm", "resize"}
-_BUILTIN_PDF_LAYOUT = {"html_to_pdf", "doc_to_pdf", "sheet_to_pdf"}
-_PHOTO_SHRINK = {"jpg", "webp", "avif", "tiff", "png", "heic"}
-MENU_CSS = ("QMenu{background:#12141c;border:1px solid rgba(255,255,255,26);border-radius:12px;padding:6px;color:#eef0f6}"
-            "QMenu::item{padding:8px 22px 8px 14px;border-radius:8px}"
-            "QMenu::item:selected{background:rgba(255,255,255,20)}"
-            "QMenu::separator{height:1px;background:rgba(255,255,255,20);margin:5px 8px}"
-            "QMenu::indicator{width:14px;height:14px;margin-left:4px}")
+from .ctl_common import MAX_FILES, MENU_CSS, PILL_MAX, RECIPE_CHIPS, REPO_URL
+from .ctl_help import HelpMixin
+from .ctl_options import OptionsMixin
+from .ctl_recipes import RecipesMixin
+from .ctl_updates import UpdatesMixin
 
 
-class MorphController(QObject):
+class MorphController(HelpMixin, OptionsMixin, RecipesMixin, UpdatesMixin, QObject):
     def __init__(self, app: QApplication):
         super().__init__()
         self.app = app
@@ -163,51 +150,6 @@ class MorphController(QObject):
         if hasattr(self, "tray"):
             self.tray.setIcon(self._orb_icon())
         self.settings.setValue("colorway", name)
-
-    # ------------------------------------------------------------- help
-    def copy_diagnostics(self):
-        """Version, engines and recent errors to the clipboard, ready to paste into an issue."""
-        from ...core import logs
-        QGuiApplication.clipboard().setText(logs.diagnostics())
-        self.tray.showMessage("FileMorph", "Diagnostic info copied. Paste it into your bug report; it lists "
-                              "versions and recent errors, not your files.", QSystemTrayIcon.Information, 5000)
-
-    def open_logs(self):
-        from ...core import logs
-        try:
-            open_path(logs.logs_dir())
-        except OSError:
-            pass
-
-    def show_about(self):
-        from ...core.proc import resource_dir
-        notices = resource_dir() / "THIRD_PARTY_NOTICES.txt"
-        if not notices.exists():
-            notices = resource_dir().parent / "THIRD_PARTY_NOTICES.txt"
-        body = ("FileMorph is free software under the **GNU Affero General Public License v3.0**, with no "
-                "warranty. Its source code is on GitHub.\n\n"
-                "It's built on open-source components that keep their own licences, among them PySide6/Qt "
-                "(LGPL-3.0), PyMuPDF (AGPL-3.0), FFmpeg (GPL), Pandoc (GPL-2.0+), Pillow (MIT-CMU), pandas "
-                "(BSD-3), RapidOCR and its PaddleOCR models (Apache-2.0), ONNX Runtime (MIT), vtracer (MIT), "
-                "Velopack (MIT) and the Geist fonts (SIL OFL 1.1).\n\n"
-                "*Licence texts* has every component's full licence.")
-        buttons = [("Source code", lambda: open_url(REPO_URL), "secondary")]
-        if notices.exists():
-            buttons.insert(0, ("Licence texts", lambda: open_path(notices), "primary"))
-        self.panel.show_info("About", "star", st.INK, f"FileMorph {__version__}", "© 2026 Juiced Systems", body,
-                             buttons)
-
-    def _apply_accessibility(self):
-        """Follow Windows: no idle animation when "Animation effects" is off, and the high-visibility
-        colorway while a contrast theme is on (the user's own colorway comes back when it's off)."""
-        from .system import animations_enabled, high_contrast
-        self.node.animate_idle = animations_enabled()
-        hc = high_contrast()
-        if hc != getattr(self, "_hc", False):
-            self._hc = hc
-            cols = st.COLORWAYS["Contrast" if hc else self.colorway]
-            self.node.set_colorway(cols)
-            self.panel.set_colorway(cols)
 
     def _orb_icon(self) -> QIcon:
         ic = QIcon()
@@ -656,64 +598,6 @@ class MorphController(QObject):
             QTimer.singleShot(delay, lambda: self.worker is None and self.add_files(paths)
                               or (self.worker is not None and self._queue(paths)))
 
-    # ------------------------------------------------------------- options
-    def _options_for(self, dst: str, src_keys: set[str] | None = None) -> list:
-        """Option rows the All formats page (or the recipe editor) should show for this target."""
-        out = []
-        batch = src_keys is None
-        src_keys = {detect(f).key for f in self.files} if batch else src_keys
-        src_cats = {FORMATS[k].category for k in src_keys}
-        fns = {e.fn.__name__ for k in src_keys for e in (self.registry.plan(k, dst) or [])}
-        if batch and len(self.files) > 1 and dst == "pdf":
-            out.append(("switch", "combine", "Combine into one PDF"))
-        if dst in QUALITY_TARGETS:
-            out.append(("slider", "quality", "Quality"))
-        if dst in ("png", "jpg", "webp", "tiff") and src_cats & {"document", "sheet", "slides"}:
-            out.append(("seg", "dpi", "Resolution", [("Screen", 96), ("Std", 150), ("Print", 300)], 150))
-        if dst == "svg" and "image" in src_cats and "svg" not in src_keys:
-            out.append(("seg", "svg_detail", "Detail", [("Simple", "simple"), ("Balanced", "balanced"),
-                                                        ("Fine", "detailed")], "balanced"))
-        if dst == "trace":
-            out.append(("seg", "trace_detail", "Detail", [("Bold", "bold"), ("Balanced", "balanced"),
-                                                          ("Fine", "fine")], "balanced"))
-            out.append(("seg", "trace_darkness", "Darkness", [("Lighter", -25), ("Auto", 0), ("Darker", 25)], 0))
-        if dst == "pdf" and fns & _BUILTIN_PDF_LAYOUT:
-            out.append(("seg", "page_size", "Page", [("Letter", "letter"), ("A4", "a4")], default_paper()))
-        if dst == "gif" and "video" in src_cats:
-            out.append(("seg", "gif_width", "Width", [("S", 360), ("M", 640), ("L", 960)], 640))
-            out.append(("text", "gif_start", "Start at", "0:00", ""))
-            out.append(("seg", "gif_length", "Length", GIF_LENGTHS, 0))
-        if dst in ("mp4", "mov", "mkv", "webm") and "video" in src_cats:
-            out.append(("seg", "video_mode", "Video", [("Fast when possible", "auto"), ("Re-encode", "encode")],
-                        "auto"))
-        if dst == "shrink":
-            out.append(("seg", "shrink_strength", "Strength", [("Light", "light"), ("Balanced", "balanced"),
-                                                               ("Strong", "strong")], "balanced"))
-            out.append(("seg", "shrink_target", "Fit under", SHRINK_TARGETS, 0))
-        if dst == "pages":
-            out.append(("text", "pdf_pages", "Pages", PAGES_HELP, ""))
-            out.append(("seg", "pages_mode", "These pages", [("Keep", "keep"), ("Remove", "remove")], "keep"))
-        if dst == "split":
-            out.append(("seg", "split_every", "One PDF per", SPLIT_EVERY, 1))
-        if dst == "rotate":
-            out.append(("seg", "rotate_angle", "Turn", ROTATIONS, 90))
-            out.append(("text", "rotate_pages", "Pages", "all", ""))
-        if dst == "resize":
-            out.append(("seg", "max_side", "Longest side", RESIZE_SIZES, 1920))
-        raster_dst = dst in RASTER_OUT and dst != "ico"
-        if raster_dst and "image" in src_cats:
-            out.append(("seg", "max_side", "Size", SIZES, 0))
-        if "image" in src_cats and (dst in EXIF_TARGETS or dst == "resize"
-                                    or (dst == "shrink" and src_keys & _PHOTO_SHRINK)):
-            out.append(("switch", "strip_location", "Remove location", True))
-        return out
-
-    def _default_options(self, dst: str) -> dict:
-        """Options for a one-click pill conversion: last-used values."""
-        from . import options as op
-        return {spec[1]: op.saved_value(spec, self.settings) for spec in self._options_for(dst)
-                if spec[1] not in op.BATCH_ONLY}
-
     # ------------------------------------------------------------- convert
     def _chip_picked(self, key: str):
         if key.startswith("recipe:"):
@@ -860,51 +744,6 @@ class MorphController(QObject):
         self.node.show_error(msg, "Already as small as it gets" if msg.startswith("Already as small") else "")
         self.idle_timer.start(6000)
 
-    # ------------------------------------------------------------- Office / LibreOffice
-    def _refresh_backends(self) -> None:
-        """Pick up an Office or LibreOffice installed while FileMorph was running (no restart)."""
-        if office.backend_name() is None and office.redetect():
-            self.registry = build_registry()
-            self.watch.registry = self.registry
-
-    def _simple_layout(self, ok) -> bool:
-        """Was a PDF made with the built-in layout from a file only Office lays out exactly?"""
-        if self.target != "pdf" or office.backend_name() is not None:
-            return False
-        return any((f := detect(r[0])) and f.key in office.LAYOUT_NEEDS_OFFICE for r in ok)
-
-    def show_office_help(self):
-        p = self.panel
-        name = office.backend_name()
-        if name:
-            p.show_info("Office files", "check", st.SUCCESS, f"Using {name}",
-                        "Word, Excel and PowerPoint files convert with their exact layout, including "
-                        ".doc, .ppt and PowerPoint to PDF or pictures.",
-                        buttons=[("Done", p.show_home, "primary")])
-            return
-        body = ("FileMorph converts most files on its own. For these it needs **Microsoft Office** or the free "
-                "**LibreOffice** (about 350 MB, from libreoffice.org):\n\n"
-                "- PowerPoint (.pptx, .ppt) to **PDF or pictures**\n"
-                "- Old Word files (.doc) and OpenDocument slides (.odp)\n"
-                "- **Word and Excel to PDF with the exact page layout**: headers and footers, page breaks, "
-                "fonts and colours. Without it FileMorph makes a simple, readable layout.\n\n"
-                "Install LibreOffice with its default options, then click *Check again*. No restart needed.")
-        p.show_info("Office files", "alert", st.DIM, "Exact Office layouts", "Needs the free LibreOffice", body,
-                    buttons=[("Download LibreOffice (free)", lambda: open_url(office.LIBREOFFICE_URL), "primary"),
-                             ("Check again", self._office_recheck, "secondary")])
-
-    def _office_recheck(self):
-        self._refresh_backends()
-        if office.backend_name():
-            self.show_office_help()
-        else:
-            self.panel.show_info("Office files", "alert", st.DANGER, "LibreOffice wasn't found",
-                                 "If it's still installing, wait for it to finish. FileMorph looks in "
-                                 "Program Files\\LibreOffice.",
-                                 buttons=[("Check again", self._office_recheck, "primary"),
-                                          ("Download LibreOffice (free)",
-                                           lambda: open_url(office.LIBREOFFICE_URL), "link")])
-
     def _back_to_idle(self):
         if self.node.mode in ("done", "error"):
             self._done_has_errors = False
@@ -937,203 +776,6 @@ class MorphController(QObject):
                 self.expand()
         else:
             self.expand()
-
-    # ------------------------------------------------------------- updates (user-initiated only)
-    def _open_panel_for(self, show):
-        """Run `show()` to fill the panel, then make sure the panel is open."""
-        show()
-        if not self.panel.isVisible():
-            c = self.node.center_global()
-            self.node.hide()
-            self.panel.open_at(c, self.node.base, self._screen_rect(c))
-
-    def check_updates(self):
-        if self.updater is None:
-            self.updater = Updater()
-            self.update_runner = UpdateRunner(self.updater, self)
-            self.update_runner.checked.connect(self._update_checked)
-            self.update_runner.progress.connect(self.panel.set_update_progress)
-            self.update_runner.downloaded.connect(self._update_downloaded)
-        cur = self.updater.current_version()
-        if not self.updater.available:
-            self._open_panel_for(lambda: self.panel.show_updates("unavailable", current=cur,
-                                                                 message=self.updater.why_unavailable))
-            return
-        pending = self.updater.pending_restart()
-        if pending:
-            self._open_panel_for(lambda: self.panel.show_updates(
-                "ready", current=cur, version=pending, notes="", blocked=self._update_blocked()))
-            return
-        if self.update_runner.busy:
-            return
-        self._open_panel_for(lambda: self.panel.show_updates("checking", current=cur))
-        self.update_runner.check()
-
-    def _update_blocked(self) -> str:
-        return "Finish the current conversion first." if self.worker else ""
-
-    def _updates_page_open(self) -> bool:
-        upd = getattr(self.panel, "updates", None)
-        return self.panel.isVisible() and upd is not None and self.panel.stack.currentWidget() is upd
-
-    def _update_checked(self, offer, err: str):
-        cur = self.updater.current_version()
-        if not self._updates_page_open():
-            # The user moved on (or closed the panel) while we checked: don't yank them back.
-            if offer is not None:
-                self.offer = offer
-                self.tray.showMessage("FileMorph", f"Version {offer.version} is available. "
-                                      "Open ⋯ → Check for updates to install it.", QSystemTrayIcon.Information, 6000)
-            return
-        if err:
-            self.panel.show_updates("error", current=cur, title="Couldn't check for updates", message=err)
-        elif offer is None:
-            self.panel.show_updates("current", current=cur)
-        else:
-            self.offer = offer
-            size = human_size(offer.size_bytes) if offer.size_bytes else ""
-            self.panel.show_updates("available", current=cur, version=offer.version, size=size,
-                                    notes=offer.notes_markdown, blocked=self._update_blocked())
-
-    def _install_update(self):
-        if not self.offer or self._update_blocked() or self.update_runner.busy:
-            return
-        self.panel.show_updates("downloading", current=self.updater.current_version(),
-                                version=self.offer.version, pct=0)
-        self.update_runner.download(self.offer)
-
-    def _update_downloaded(self, err: str):
-        if err:
-            self.panel.show_updates("error", current=self.updater.current_version(),
-                                    title="Couldn't download the update", message=err)
-            return
-        self.panel.show_updates("installing", current=self.updater.current_version(), version=self.offer.version)
-        QTimer.singleShot(700, lambda: self._apply(lambda: self.updater.apply_and_restart(self.offer)))
-
-    def _restart_pending(self):
-        if self._update_blocked():
-            return
-        self.panel.show_updates("installing", current=self.updater.current_version())
-        QTimer.singleShot(500, lambda: self._apply(self.updater.apply_pending))
-
-    def _apply(self, fn):
-        """Hand over to Velopack: it closes FileMorph, swaps in the new version and relaunches it."""
-        if self._update_blocked():
-            # A conversion started while the update was downloading: Velopack exits the process
-            # immediately, so wait. The downloaded update stays ready for "Restart to update".
-            self.panel.show_updates("ready", current=self.updater.current_version(),
-                                    version=getattr(self.offer, "version", "") or (self.updater.pending_restart() or ""),
-                                    notes=getattr(self.offer, "notes_markdown", "") or "",
-                                    blocked=self._update_blocked())
-            return
-        self.settings.sync()
-        try:
-            self.tray.hide()
-            fn()
-        except UpdateError as e:
-            if QSystemTrayIcon.isSystemTrayAvailable():
-                self.tray.show()
-            self.panel.show_updates("error", current=self.updater.current_version(),
-                                    title="Couldn't install the update", message=str(e))
-
-    def show_updated(self, version: str):
-        """Called after Velopack relaunches us on a new version."""
-        if self.tucked and not self.node.isVisible():
-            self.tray.showMessage("FileMorph", f"Updated to {version}", QSystemTrayIcon.Information, 5000)
-            return
-        self.node._set_caption([("ok", ""), ("text", f"Updated to {version}")])
-        self.node.update()
-        QTimer.singleShot(5000, lambda: self.node.mode == "idle" and setattr(self.node, "caption", None))
-
-    # ------------------------------------------------------------- recipes
-    def _recipe_targets(self) -> list[str]:
-        """Every format a recipe can make (anything some file type converts to)."""
-        keys = set()
-        for k, f in FORMATS.items():
-            if not f.output_only:
-                keys |= set(self.registry.targets(k))
-        return [k for k in FORMATS if k in keys]
-
-    def _recipe_options(self, dst: str) -> list:
-        srcs = {k for k, f in FORMATS.items() if not f.output_only and dst in self.registry.targets(k)}
-        return self._options_for(dst, srcs)
-
-    def show_recipes(self):
-        self.recipes = rc.load() or self.recipes
-        self._open_panel_for(lambda: self.panel.show_recipes(self.recipes))
-
-    def _recipe_from_formats(self, target: str, options: dict):
-        srcs = {detect(f).key for f in self.files}
-        opts = {k: v for k, v in options.items() if k != "combine"}
-        self.panel.show_recipe_editor(None, self.panel._editor_ctx,
-                                      {"target": target, "options": opts, "name": rc.default_name(target, srcs),
-                                       "sources": sorted(srcs)})
-
-    def _store_recipes(self):
-        try:
-            rc.save(self.recipes)
-        except OSError as e:
-            self.tray.showMessage("FileMorph", f"Couldn't save recipes: {e}", QSystemTrayIcon.Warning, 5000)
-        try:
-            shell.install_recipes(self.recipes)  # Explorer's right-click menu (installed copies only)
-        except Exception:
-            pass
-        self.watch.refresh()
-
-    def _start_watch(self, r: rc.Recipe):
-        r.watch_since = time.time()
-        self.watch.ledger.baseline(r)  # what's there now is left alone
-        self.watch.ledger.save()
-
-    def _save_recipe(self, new: rc.Recipe):
-        old = rc.find(self.recipes, new.id)
-        if new.watching and (old is None or not old.watching or old.watch_dir != new.watch_dir):
-            self._start_watch(new)
-        if old is None:
-            self.recipes.append(new)
-        else:
-            self.recipes[self.recipes.index(old)] = new
-        self._store_recipes()
-        self.panel.show_recipes(self.recipes)
-
-    def _delete_recipe(self, rid: str):
-        self.recipes = [r for r in self.recipes if r.id != rid]
-        self.watch.ledger.forget(rid)
-        self.watch.ledger.save()
-        self._store_recipes()
-        self.panel.show_recipes(self.recipes)
-
-    def _set_watching(self, rid: str, on: bool):
-        r = rc.find(self.recipes, rid)
-        if r is None or r.watching == on:
-            return
-        r.watching = on and bool(r.watch_dir)
-        if r.watching:
-            self._start_watch(r)
-        self._store_recipes()
-
-    def _pause_watching(self, paused: bool):
-        self.watch.set_paused(paused)
-
-    def _watch_converted(self, r: rc.Recipe, src: str, outs: list, err: str):
-        fmt = detect(Path(src))
-        entry = {"from": fmt.ext.upper() if fmt else "?", "to": FORMATS[r.target].tag, "to_key": r.target,
-                 "at": time.time()}
-        if err:
-            self.history.insert(0, dict(entry, name=Path(src).name, error=err))
-        for o in outs[:1]:
-            extra = f" (+{len(outs) - 1})" if len(outs) > 1 else ""
-            self.history.insert(0, dict(entry, name=Path(o).name + extra, out=o))
-        self.history = self.history[:20]
-        self._save_history()
-        self.panel.set_recent(self.history)
-
-    def _watch_burst(self, name: str, ok: int, bad: int):
-        msg = f"Converted {ok} file{'s' if ok != 1 else ''} with “{name}”." if ok else ""
-        if bad:
-            msg += f" {bad} file{'s' if bad != 1 else ''} couldn't be converted: see Recent."
-        icon = QSystemTrayIcon.Warning if bad else QSystemTrayIcon.Information
-        self.tray.showMessage("FileMorph", msg.strip(), icon, 5000)
 
     # ------------------------------------------------------------- history
     def _load_history(self) -> list[dict]:
