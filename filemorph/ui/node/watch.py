@@ -53,7 +53,8 @@ class _Runner(QObject):
         except ConversionError as e:
             self.done.emit(recipe.id, src, [], str(e))
         except Exception as e:  # noqa: BLE001 - never let the watch thread die
-            self.done.emit(recipe.id, src, [], f"Unexpected error: {e}")
+            from ...core.engine import _unexpected
+            self.done.emit(recipe.id, src, [], str(_unexpected(f"watch {p.name}", e)))
 
 
 class WatchService(QObject):

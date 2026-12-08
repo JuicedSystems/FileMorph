@@ -13,6 +13,7 @@ COLORWAYS: dict[str, tuple[str, str, str]] = {
     "Prism": ("#7c5cff", "#22d3ee", "#f472b6"),
     "Citrus": ("#a3e635", "#14b8a6", "#facc15"),
     "Frost": ("#e2e8f0", "#60a5fa", "#ffffff"),
+    "Contrast": ("#ffff00", "#ffffff", "#00ffff"),  # used automatically with a Windows contrast theme
 }
 DEFAULT_WAY = "Prism"
 

@@ -34,6 +34,7 @@ from .panel import PanelWindow, paint_orb
 from .updates import UpdateRunner
 from .watch import WatchService
 
+REPO_URL = "https://github.com/JuicedSystems/FileMorph"
 MAX_FILES = 500
 PILL_MAX = 5
 RECIPE_CHIPS = 2   # at most this many recipe chips lead the pill
@@ -78,6 +79,9 @@ class MorphController(QObject):
         self.node = NodeWindow()
         self.panel = PanelWindow()
         self._apply_colorway(self.settings.value("colorway", st.DEFAULT_WAY))
+        self._apply_accessibility()
+        self._a11y_timer = QTimer(self, interval=60_000, timeout=self._apply_accessibility)  # settings can change
+        self._a11y_timer.start()
         on_top = self.settings.value("on_top", True, type=bool)
         self.node.set_on_top(on_top)
         self.panel.set_on_top(on_top)
@@ -159,6 +163,51 @@ class MorphController(QObject):
         if hasattr(self, "tray"):
             self.tray.setIcon(self._orb_icon())
         self.settings.setValue("colorway", name)
+
+    # ------------------------------------------------------------- help
+    def copy_diagnostics(self):
+        """Version, engines and recent errors to the clipboard, ready to paste into an issue."""
+        from ...core import logs
+        QGuiApplication.clipboard().setText(logs.diagnostics())
+        self.tray.showMessage("FileMorph", "Diagnostic info copied. Paste it into your bug report; it lists "
+                              "versions and recent errors, not your files.", QSystemTrayIcon.Information, 5000)
+
+    def open_logs(self):
+        from ...core import logs
+        try:
+            open_path(logs.logs_dir())
+        except OSError:
+            pass
+
+    def show_about(self):
+        from ...core.proc import resource_dir
+        notices = resource_dir() / "THIRD_PARTY_NOTICES.txt"
+        if not notices.exists():
+            notices = resource_dir().parent / "THIRD_PARTY_NOTICES.txt"
+        body = ("FileMorph is free software under the **GNU Affero General Public License v3.0**, with no "
+                "warranty. Its source code is on GitHub.\n\n"
+                "It's built on open-source components that keep their own licences, among them PySide6/Qt "
+                "(LGPL-3.0), PyMuPDF (AGPL-3.0), FFmpeg (GPL), Pandoc (GPL-2.0+), Pillow (MIT-CMU), pandas "
+                "(BSD-3), RapidOCR and its PaddleOCR models (Apache-2.0), ONNX Runtime (MIT), vtracer (MIT), "
+                "Velopack (MIT) and the Geist fonts (SIL OFL 1.1).\n\n"
+                "*Licence texts* has every component's full licence.")
+        buttons = [("Source code", lambda: open_url(REPO_URL), "secondary")]
+        if notices.exists():
+            buttons.insert(0, ("Licence texts", lambda: open_path(notices), "primary"))
+        self.panel.show_info("About", "star", st.INK, f"FileMorph {__version__}", "© 2026 Juiced Systems", body,
+                             buttons)
+
+    def _apply_accessibility(self):
+        """Follow Windows: no idle animation when "Animation effects" is off, and the high-visibility
+        colorway while a contrast theme is on (the user's own colorway comes back when it's off)."""
+        from .system import animations_enabled, high_contrast
+        self.node.animate_idle = animations_enabled()
+        hc = high_contrast()
+        if hc != getattr(self, "_hc", False):
+            self._hc = hc
+            cols = st.COLORWAYS["Contrast" if hc else self.colorway]
+            self.node.set_colorway(cols)
+            self.panel.set_colorway(cols)
 
     def _orb_icon(self) -> QIcon:
         ic = QIcon()
@@ -247,6 +296,12 @@ class MorphController(QObject):
             self.size_actions[key] = a
         m.addSeparator()
         m.addAction("Check for updates…", self.check_updates)
+        hlp = m.addMenu("Help")
+        hlp.setStyleSheet(MENU_CSS)
+        hlp.addAction("Copy diagnostic info", self.copy_diagnostics)
+        hlp.addAction("Open logs folder", self.open_logs)
+        hlp.addAction("Report a problem…", lambda: open_url(f"{REPO_URL}/issues"))
+        hlp.addAction("About and licences…", lambda: self._open_panel_for(self.show_about))
         about = QAction(f"FileMorph {__version__}", m)
         about.setEnabled(False)
         m.addAction(about)

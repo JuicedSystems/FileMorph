@@ -32,6 +32,7 @@ CX, CY = W / 2, 188      # node centre inside the window
 CW = 64                  # chip width in the pill
 CAP_TOP = 34             # caption pill top edge
 BASE = 96                # idle orb size at Standard
+IDLE_REST_S = 20         # after this long untouched, the idle orb stops animating (zero CPU)
 ORB_SIZES = {"standard": 96, "compact": 76, "mini": 60}   # ⋯ → Orb size
 
 
@@ -116,6 +117,9 @@ class NodeWindow(QWidget):
         self._press_win: QPoint | None = None
         self._dragging = False
 
+        self.active_t = mo.now()   # last time anything moved, was hovered or changed state
+        self.animate_idle = True   # False: Windows "Animation effects" is off, so the idle orb stays still
+        self.resting = False
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._frame)
         self.timer.start(16)
@@ -158,7 +162,14 @@ class NodeWindow(QWidget):
         self.move(p - QPoint(int(CX), int(CY)))
 
     # ------------------------------------------------------------- states
+    def wake(self):
+        """Back to full frame rate now (a state change, hover or drag shouldn't wait for the next check)."""
+        self.active_t = mo.now()
+        if self.timer.isActive() and self.timer.interval() != 16:
+            self.timer.setInterval(16)
+
     def _go(self, mode: str):
+        self.wake()
         prev = self.mode
         self.mode = mode
         self.mode_t = mo.now()
@@ -182,11 +193,32 @@ class NodeWindow(QWidget):
         if prev != mode:
             self.update()
 
+    # ------------------------------------------------------------- screen readers
+    def _announce(self, name: str, description: str = ""):
+        """The orb is painted, not built from widgets, so it tells screen readers (Narrator, NVDA)
+        what it shows through its own accessible name, updated on every state and chip change."""
+        if name == self.accessibleName() and description == self.accessibleDescription():
+            return
+        self.setAccessibleName(name)
+        self.setAccessibleDescription(description)
+        try:
+            from PySide6.QtGui import QAccessible, QAccessibleEvent
+            if QAccessible.isActive():
+                QAccessible.updateAccessibility(QAccessibleEvent(self, QAccessible.Event.NameChanged))
+        except Exception:
+            pass
+
+    def _chip_words(self, c: "Chip") -> str:
+        if c.more:
+            return "More formats and options"
+        return f"Recipe {c.hint}" if c.star else f"Convert to {c.label}"
+
     def show_idle(self):
         self.caption = None
         self.progress = 0
         self.fill.set(0)
         self._go("idle")
+        self._announce("FileMorph", "Drop files here, or press Enter to open FileMorph.")
 
     def show_picking(self, badge: str, name: str, chips: list[tuple], more: bool):
         """chips: (key, label) or (key, label, hint)."""
@@ -203,12 +235,16 @@ class NodeWindow(QWidget):
         self.raise_()
         self.activateWindow()
         self.setFocus()
+        self._announce(f"Pick a format for {name}",
+                       "Left and right arrows choose, Enter converts, Escape cancels. Choices: "
+                       + ", ".join(self._chip_words(c) for c in self.chips) + ".")
 
     def show_converting(self, text: str):
         self.progress = 0
         self.fill.set(0)
         self._set_caption([("shiny", text)])
         self._go("converting")
+        self._announce(text, "Press Escape to cancel.")
 
     def set_progress(self, p: float, text: str | None = None):
         self.progress = max(self.progress, min(1.0, p))
@@ -222,6 +258,7 @@ class NodeWindow(QWidget):
         self.progress = 1.0
         self._set_caption([("ok", ""), ("trunc", name), ("dim", suffix)])
         self._go("done")
+        self._announce(f"Done: {name} {suffix}", "Press Enter to open it.")
         self.check.fire()
         self.shock.fire()
         self.squash.fire()
@@ -234,6 +271,7 @@ class NodeWindow(QWidget):
         self._set_caption([("alert", ""), ("text", title or "Couldn't convert"), ("dim", "· click for details")])
         self.error_msg = msg
         self._go("error")
+        self._announce(title or "Couldn't convert", msg)
         self.shake.fire()
 
     def _set_caption(self, parts):
@@ -336,13 +374,26 @@ class NodeWindow(QWidget):
         t = mo.now()
         dt = min(0.1, t - self.last_t)
         self.last_t = t
+        busy = (self.mode != "idle" or self.caption is not None or self.mouse_inside or self._press is not None
+                or any(x.active for x in (self.wt, self.ht, self.brt)) or t < self.intro_until)
+        if busy:
+            self.active_t = t
+        # Idle: the slow breath and spin run at ~15 fps for a while after anything happens, then the
+        # orb rests completely still (no repaints, so no CPU or battery use) until the next hover or
+        # file. With Windows animations turned off it rests straight away. While resting the timer
+        # only checks the cursor 4x a second, for click-through.
+        rest = not busy and (not self.animate_idle or t - self.active_t > IDLE_REST_S)
+        if rest:
+            if not self.resting:
+                self.resting = True
+                self.update()  # one last frame in the resting pose
+            self.timer.setInterval(250)
+            return
+        if self.resting:
+            self.resting = False
+            dt = 0.0  # no jump in the spin after a rest
         self.spin = (self.spin + dt * self.spin_speed.value()) % 360
-        if self.mode == "idle" and self.caption is None and not self.mouse_inside \
-                and not any(x.active for x in (self.wt, self.ht, self.brt)):
-            # idle: ~15 fps is plenty for the slow breath and aura spin, and keeps CPU near zero
-            self.timer.setInterval(66)
-        else:
-            self.timer.setInterval(16)
+        self.timer.setInterval(66 if not busy else 16)
         self.update()
 
     # ------------------------------------------------------------- painting
@@ -709,6 +760,7 @@ class NodeWindow(QWidget):
         return self._in_shape(pos) or (cap is not None and cap.contains(pos))
 
     def mousePressEvent(self, e):  # noqa: N802
+        self.wake()
         if not self._hit(e.position()):
             e.ignore()
             return
@@ -729,6 +781,7 @@ class NodeWindow(QWidget):
         e.accept()
 
     def mouseMoveEvent(self, e):  # noqa: N802
+        self.wake()
         pos = e.position()
         inside = self._in_shape(pos)
         if inside != self.mouse_inside:
@@ -776,6 +829,8 @@ class NodeWindow(QWidget):
             return
         was = self.chips[self.hover_idx].hint if 0 <= self.hover_idx < len(self.chips) else ""
         self.hover_idx = i
+        if 0 <= i < len(self.chips):
+            self._announce(f"{self._chip_words(self.chips[i])}, {i + 1} of {len(self.chips)}")
         hint = self.chips[i].hint if 0 <= i < len(self.chips) else ""
         if self.mode == "picking" and (hint or was):
             # a recipe chip says what it will do; leaving it brings the file's caption back
@@ -809,7 +864,7 @@ class NodeWindow(QWidget):
             return
         if e.key() == Qt.Key_Escape and self.mode == "converting":
             self.stop_requested.emit()
-        elif e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and self.mode == "idle":
+        elif e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and self.mode in ("idle", "done", "error"):
             self.clicked.emit()
 
     def focusNextPrevChild(self, nxt):  # noqa: N802 - keep Tab inside the chip row
@@ -821,6 +876,7 @@ class NodeWindow(QWidget):
         return md.hasUrls() and any(u.isLocalFile() for u in md.urls()) and self.mode != "converting"
 
     def dragEnterEvent(self, e):  # noqa: N802
+        self.wake()
         if self._accepts(e):
             e.acceptProposedAction()
             self._prev_mode = self.mode

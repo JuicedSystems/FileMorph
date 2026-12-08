@@ -68,6 +68,11 @@ def scan_folder(root: Path, limit: int) -> list[Path]:
     return out
 
 
+def _unexpected(e: BaseException) -> str:
+    from ..core.engine import _unexpected as unexpected
+    return str(unexpected("batch", e))
+
+
 class ConvertWorker(QObject):
     progress = Signal(int, float, str)   # file index, fraction of that file, status text
     file_done = Signal(int, list, str)   # file index, output paths, error message ("" = ok)
@@ -142,7 +147,7 @@ class ConvertWorker(QObject):
             self.finished.emit(True)
             return
         except Exception as e:  # never let the thread die silently
-            self.file_done.emit(i, [], f"Unexpected error: {e}")
+            self.file_done.emit(i, [], _unexpected(e))
         self.finished.emit(False)
 
     def _run_parallel(self, workers: int):
@@ -159,7 +164,7 @@ class ConvertWorker(QObject):
                 except Cancelled:
                     cancelled = True
                 except Exception as e:  # noqa: BLE001
-                    self.file_done.emit(i, [], f"Unexpected error: {e}")
+                    self.file_done.emit(i, [], _unexpected(e))
                 if self.cancel_event.is_set() and not cancelled:
                     cancelled = True
                     for f in futures:

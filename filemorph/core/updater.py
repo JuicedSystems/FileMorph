@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import os
 import re
-import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Callable
 
 from .. import UPDATE_URL, __version__
@@ -137,13 +135,8 @@ def _make_source(velopack, url: str):
 
 def _log(action: str, e: Exception) -> None:
     """Keep the raw error (the on-screen message is simplified) in %LOCALAPPDATA%\\FileMorph\\logs."""
-    try:
-        d = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "FileMorph" / "logs"
-        d.mkdir(parents=True, exist_ok=True)
-        with open(d / "updates.log", "a", encoding="utf-8") as f:
-            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {action}: {type(e).__name__}: {e}\n")
-    except OSError:
-        pass
+    from . import logs
+    logs.write("updates.log", f"{action}: {type(e).__name__}: {e}")
 
 
 def _friendly(e: Exception, action: str) -> str:

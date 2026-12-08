@@ -980,6 +980,37 @@ def watch_subfolders_and_retries():
         svc.stop()
 
 
+# ------------------------------------------------------------------ errors & diagnostics
+@test
+def unexpected_errors_are_logged_not_shown_raw():
+    from PIL import Image
+    from filemorph.core import logs
+    from filemorph.core.converters import images
+    d = fresh("errors")
+    old_appdata = os.environ.get("LOCALAPPDATA")
+    os.environ["LOCALAPPDATA"] = str(d / "appdata")
+    Image.new("RGB", (20, 20)).save(d / "a.png")
+    real = images.raster_to_raster
+    try:
+        def boom(*_a):
+            raise KeyError("internal_detail_xyz")
+        images.raster_to_raster.__code__, saved = boom.__code__, real.__code__
+        try:
+            convert_file(d / "a.png", "jpg", d / "o")
+            raise AssertionError("should fail")
+        except ConversionError as e:
+            assert "internal_detail_xyz" not in str(e) and "log" in str(e), e
+        finally:
+            images.raster_to_raster.__code__ = saved
+        assert "internal_detail_xyz" in (logs.logs_dir() / "errors.log").read_text(encoding="utf-8")
+        assert "errors.log" in logs.diagnostics() and "FileMorph" in logs.diagnostics()
+    finally:
+        if old_appdata is None:
+            os.environ.pop("LOCALAPPDATA", None)
+        else:
+            os.environ["LOCALAPPDATA"] = old_appdata
+
+
 def main():
     flt = sys.argv[1] if len(sys.argv) > 1 else ""
     fails = 0

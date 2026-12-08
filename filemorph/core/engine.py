@@ -244,9 +244,22 @@ def convert_file(src: Path, dst_fmt: str, out_dir: Path | None = None, options: 
     except MemoryError as e:
         raise ConversionError("This file is too large to convert on this computer.") from e
     except Exception as e:
-        raise ConversionError(f"Something went wrong: {e}") from e
+        raise _unexpected(f"{src.name} -> {dst_fmt}", e) from e
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+UNEXPECTED = ("Something unexpected went wrong with this file: it may be damaged or unusual. "
+              "The details are in FileMorph's log (right-click the orb → Help → Copy diagnostic info).")
+
+
+def _unexpected(what: str, e: BaseException) -> ConversionError:
+    """A bug or an odd file, not something the user did: log the real error, show a plain message."""
+    import traceback
+    from . import logs
+    logs.write("errors.log", f"{what}: {type(e).__name__}: {e}\n"
+               + "".join(traceback.format_exception(type(e), e, e.__traceback__, limit=8)))
+    return ConversionError(UNEXPECTED)
 
 
 def merge_to_pdf(srcs: list[Path], out_path: Path, options: dict | None = None,
@@ -287,6 +300,6 @@ def merge_to_pdf(srcs: list[Path], out_path: Path, options: dict | None = None,
     except (ConversionError, Cancelled):
         raise
     except Exception as e:
-        raise ConversionError(f"Something went wrong: {e}") from e
+        raise _unexpected(f"combine {len(srcs)} files -> PDF", e) from e
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
