@@ -3,6 +3,41 @@
 Each `## <version>` section becomes the "What's new" text users see in
 FileMorph → ⋯ → Check for updates. Write it for users, in Markdown.
 
+## 0.5.0
+**New tools for PDFs.** **PAGES** keeps or removes the pages you type (`1-3, 5, 8-`) and puts them
+in the order you type them. **SPLIT** makes one PDF per page, or per 2, 5 or 10 pages. **ROTATE**
+turns all pages or just some.
+
+**SHRINK to a size.** Set **Max** to 25, 10, 5 or 2 MB and FileMorph finds the best quality that
+fits: photos, PDFs, Office files, videos and audio.
+
+**RESIZE pictures**, keeping their format: longest side from 3840 down to 720 pixels. Image
+conversions also get a *Size* option.
+
+**Photos keep their details.** Converted and shrunk photos keep the date they were taken and the
+camera, so they sort correctly in your photo apps. Location is removed unless you turn *Remove
+location* off.
+
+**Much faster video.** When a video can simply move into the new format (an MKV to MP4, say),
+it's copied in seconds with no quality lost. Otherwise FileMorph uses your graphics card when it
+can. iPhone HDR videos now come out with normal, natural colours instead of looking washed out.
+Video → GIF lets you pick the moment: *Start at* and *Length*.
+
+**Office files, explained.** Without Microsoft Office or LibreOffice, PowerPoint files and old .doc
+files now lead to a page explaining what's needed, with a download link and *Check again*. Install
+LibreOffice and FileMorph uses it straight away, no restart. Word and Excel PDFs made without it
+say *simple layout*.
+
+Also:
+- Batches convert several files at once, and folders keep their subfolders when you pick where results go
+- Scanned Chinese and Japanese documents keep their text (it came out as dots before)
+- Watch folders can include subfolders, and retry files that are still syncing or locked
+- PDF pages default to A4 or Letter from your Windows region
+- The orb rests completely still after a while (no CPU or battery use), follows Windows'
+  *Animation effects* and contrast themes, and works with screen readers
+- Right-click the orb → **Help**: copy diagnostic info for bug reports, open the logs, see licences
+- Unexpected errors show a plain message; the details go to the log
+
 ## 0.4.3
 **TRACE draws much cleaner lines.** Traced shapes now follow the original far more closely
 and come out smoother at the same time:

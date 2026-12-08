@@ -54,15 +54,15 @@ offered first; every other option is one click away.
 <td valign="top">
 
 **📄 Conversions that actually hold up**<br>
-PDF tables become real Excel numbers, PDFs become editable Word documents, photos become
-true vector SVGs, iPhone HEIC photos just work.
+PDF tables become real Excel numbers, PDFs become editable Word documents, iPhone photos keep
+their date and camera details, iPhone HDR videos keep their colours.
 
 </td>
 <td valign="top">
 
 **🗂️ Batches and folders**<br>
-Drop a stack of files (or a whole folder) and convert them together — or combine a mix of
-PDFs, Word files, spreadsheets and photos into **one PDF**.
+Drop a stack of files (or a whole folder) and convert several at once, keeping the folder's
+subfolders — or combine a mix of PDFs, Word files, spreadsheets and photos into **one PDF**.
 
 </td>
 </tr>
@@ -113,13 +113,14 @@ left exactly as they are. Reads English and about 50 other Latin-script language
 
 Pick **SHRINK** when something is too big to email or upload. You get the same format with the
 weight taken out (`Report - small.pdf`), and the orb shows what you saved: *6.2 MB → 1.4 MB*.
+Need it under a limit? Set **Max** to 25, 10, 5 or 2 MB and FileMorph finds the best quality that fits.
 
 | | What shrinks |
 |---|---|
 | **PDF** | pictures re-encoded at a sensible resolution, fonts and leftovers compacted. Text stays text |
-| **Photos** (JPG, PNG, WebP, AVIF, TIFF) | re-encoded, very large photos scaled down; colours and orientation kept |
+| **Photos** (JPG, PNG, WebP, AVIF, TIFF) | re-encoded, very large photos scaled down; colours, orientation, date taken and camera kept (location removed unless you turn *Remove location* off) |
 | **Word, PowerPoint, Excel** | the pictures inside them |
-| **Video** (MP4, MOV, MKV, WebM) and **audio** (MP3, M4A, OGG, Opus) | re-encoded at a lower bitrate, video capped at 1080p |
+| **Video** (MP4, MOV, MKV, WebM) and **audio** (MP3, M4A, OGG, Opus) | re-encoded at a lower bitrate, video capped at 1080p; HDR turned into normal colours |
 
 *Strength* under •••: **Light** (barely visible), **Balanced** (default) or **Strong** (smallest).
 If a file is already as small as it gets, FileMorph says so and doesn't make a copy.
@@ -135,9 +136,10 @@ recipe…**, or with the ★ button in the panel. Then:
 - **Watch a folder**: point a recipe at a folder (Downloads, a scanner's output, a phone
   import folder) and new files are converted as they arrive, with one notification per batch.
   Files already in the folder are left alone, half-downloaded files are waited for, nothing is
-  converted twice, and FileMorph never re-converts its own output. Files that arrive while
-  FileMorph is closed are done the next time it starts. **Pause watching folders** is in the
-  tray menu.
+  converted twice, and FileMorph never re-converts its own output. Turn on **Include
+  subfolders** to watch the whole tree. A file that fails (still syncing, still locked) is tried
+  again a couple of times before you're told. Files that arrive while FileMorph is closed are
+  done the next time it starts. **Pause watching folders** is in the tray menu.
 
 ## TRACE: clean black & white vectors
 
@@ -166,17 +168,31 @@ software and print.
 Click the orb to open the panel: your recent conversions (click one to show it in its folder),
 **All formats** with options like quality, resolution, page size and SVG detail, and **Updates**.
 
+## PDF pages, resizing and more tools
+
+| Tool | What it does |
+|---|---|
+| **PAGES** | Keep or remove pages by number (`1-3, 5, 8-`, `5-1` runs backwards, `last`). Pages come out in the order you type, so it also reorders |
+| **SPLIT** | One PDF per page, or per 2, 5 or 10 pages (`Report - pages 01-02.pdf`) |
+| **ROTATE** | Turn every page, or just some, by 90° either way or 180° |
+| **RESIZE** | The same picture in the same format, smaller: longest side 3840 to 720 px (HEIC becomes JPG). Image conversions also have a *Size* option |
+| **Video → GIF** | *Start at* and *Length* to turn just a moment of a video into a GIF |
+
+Videos are only re-encoded when they have to be: an H.264 MKV becomes an MP4 in seconds with no
+quality lost. When FileMorph does encode H.264, it uses your graphics card (NVIDIA, Intel or AMD)
+if it can, and the processor otherwise (*Use graphics card for video* in the orb's menu).
+
 ## What it converts
 
 | Family | Formats | Highlights |
 |---|---|---|
-| **PDF** | → DOCX, XLSX, CSV, PPTX, TXT, HTML, PNG, JPG, WebP, TIFF, SVG (+ ODT, RTF, EPUB, MD) | Tables extracted to Excel with numbers kept as numbers · editable Word layout · one image per page · multi-page TIFF |
+| **PDF** | → DOCX, XLSX, CSV, PPTX, TXT, HTML, PNG, JPG, WebP, TIFF, SVG (+ ODT, RTF, EPUB, MD) | Tables extracted to Excel with numbers kept as numbers · editable Word layout · **PAGES**, **SPLIT**, **ROTATE** · multi-page TIFF |
 | **Documents** | DOCX, DOC\*, ODT, RTF, TXT, MD, HTML, EPUB ↔ each other, → PDF, → images | Built-in PDF engine works **without Office**; uses Word or LibreOffice when installed for exact layout |
 | **Spreadsheets** | XLSX, XLS\*, ODS, CSV, TSV, JSON ↔ each other, → PDF, HTML | Every sheet kept · ZIP codes and IDs stay intact · wide tables print landscape |
-| **Presentations** | PPTX, PPT\*, ODP\* ↔ each other, → PDF\*, → PNG/JPG per slide\*, → TXT | |
-| **Images** | PNG, JPG, WebP, AVIF, GIF, TIFF, BMP, ICO, SVG, HEIC (in) | Photo → **true vector SVG** (3 detail levels) · **TRACE** → black & white SVG, white removed · animated GIF/WebP kept · multi-size ICO |
+| **Presentations** | PPTX\*, PPT\*, ODP\* ↔ each other, → PDF\*, → PNG/JPG per slide\*; PPTX → TXT built in | |
+| **Images** | PNG, JPG, WebP, AVIF, GIF, TIFF, BMP, ICO, SVG, HEIC (in) | Date taken and camera kept, location removed · **RESIZE** · photo → **true vector SVG** · **TRACE** → black & white SVG · animated GIF/WebP kept · multi-size ICO |
 | **Audio** | MP3, WAV, M4A/AAC, FLAC, OGG, Opus · WMA, AIFF (in) | |
-| **Video** | MP4, MOV, MKV, WebM, AVI · WMV (in) | → GIF (palette-optimised) · → audio track |
+| **Video** | MP4, MOV, MKV, WebM, AVI · WMV (in) | Copied without re-encoding when possible · HDR tone-mapped · GPU encoding · → GIF (pick a moment) · → audio track |
 
 <sub>\* Needs Microsoft Office **or** the free [LibreOffice](https://www.libreoffice.org/) installed. FileMorph finds either one automatically and tells you when a file needs it.</sub>
 
@@ -206,7 +222,9 @@ conversions that make no sense, so every format you're offered is one that works
 | **Cancel** | Click the orb or press **Esc** while it's converting |
 | **Keyboard** | In the format row: **← →** to move, **Enter** to convert, **Esc** to close |
 | **Choose where files go** | Panel → turn off *Save next to original* → pick a folder |
-| **Move or restyle the orb** | Drag it anywhere · right-click it for colorways (Prism, Citrus, Frost), *Orb size* (Standard, Compact, Mini), *Keep on top* and *Quit* |
+| **Move or restyle the orb** | Drag it anywhere · right-click it for colorways (Prism, Citrus, Frost, Contrast), *Orb size* (Standard, Compact, Mini), *Keep on top* and *Quit* |
+| **Accessibility** | The orb follows Windows: it stays still when *Animation effects* is off and switches to high-visibility colours with a contrast theme. Screen readers announce its state and every format; arrows, Enter and Esc work throughout |
+| **Help** | Right-click the orb → **Help**: *Copy diagnostic info* for bug reports, *Open logs folder*, *About and licences* |
 | **Hide it** | Right-click the orb → **Hide to tray**. Click the tray icon to bring it back. Explorer's right-click menu and watch folders keep working while it's hidden |
 
 ## Privacy
@@ -214,7 +232,8 @@ conversions that make no sense, so every format you're offered is one that works
 FileMorph converts everything locally with engines bundled inside the app. It doesn't upload
 files, collect analytics or phone home. The only time it goes online is when **you** click
 *Check for updates*, which reads this repository's public release list on GitHub. Documents
-can't make it download web images or pull in other files from your PC either.
+can't make it download web images or pull in other files from your PC either. Converted photos keep
+their date and camera details but not their GPS location, unless you turn *Remove location* off.
 
 ## Updates
 
@@ -279,7 +298,8 @@ Copies run from source (not installed with Setup.exe) can't update themselves.
 
 [Open an issue](https://github.com/JuicedSystems/FileMorph/issues) with the file type you
 converted, the format you picked and the message FileMorph showed. Crash details are in
-`%LOCALAPPDATA%\FileMorph\logs`.
+`%LOCALAPPDATA%\FileMorph\logs`, and right-click the orb → **Help → Copy diagnostic info** copies
+versions and recent errors (never your files) ready to paste.
 </details>
 
 ## For developers
@@ -301,11 +321,15 @@ python -m filemorph
 ```bash
 python tests/make_samples.py tests/_samples
 python tests/run_matrix.py tests/_samples tests/_out --jobs 4   # every sample → every offered format, outputs validated
-python tests/test_features.py                                   # OCR quality, SHRINK, recipes, watch folders
+python tests/test_features.py                                   # OCR, SHRINK, metadata, video, page tools, recipes, watch folders, UI
 python tests/node_screens.py tests/_samples _shots              # drives the real UI end to end and screenshots each state
 python tests/update_flow.py _updates                            # every update screen against a simulated release feed
 python -m filemorph --selftest selftest.json                    # what CI runs against the packaged .exe
+ruff check .                                                    # lint
 ```
+
+[CI](.github/workflows/ci.yml) runs the lint, the feature tests and the matrix on every push, plus a
+locked Windows build with the frozen self-test.
 </details>
 
 <details>
@@ -328,6 +352,12 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Publish  # also up
 4. [GitHub Actions](.github/workflows/build-windows.yml) runs the full test matrix, builds the app, self-tests the packaged `.exe`, and publishes a release with `FileMorph-win-Setup.exe` plus the update packages installed copies download.
 
 `UPDATE_URL` in `filemorph/__init__.py` must point at a **public** repo — installed copies read its releases without a token.
+
+**Dependencies:** `requirements.txt` holds the supported ranges; releases install the exact, hash-checked
+versions in `requirements.lock`. After changing a range (or merging a Dependabot bump), run
+`python packaging/lock.py`. `packaging/make_notices.py` writes the third-party licence file shipped with the app.
+
+**Signing and winget:** see [docs/signing.md](docs/signing.md) and [docs/distribution.md](docs/distribution.md).
 </details>
 
 <details>
