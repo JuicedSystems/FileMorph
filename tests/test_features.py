@@ -882,7 +882,7 @@ def shrink_fits_under_a_target_size():
     assert out.stat().st_size <= 2 * MB and Image.open(out).size[0] >= 1600, (out.stat().st_size, Image.open(out).size)
     # PDF with big pictures
     doc = pymupdf.open()
-    for i in range(3):
+    for _ in range(3):
         buf = io.BytesIO()
         photo((2400, 1800)).save(buf, "JPEG", quality=97)
         doc.new_page(width=612, height=792).insert_image(pymupdf.Rect(0, 0, 612, 792), stream=buf.getvalue())
@@ -906,6 +906,44 @@ def shrink_fits_under_a_target_size():
         except ConversionError as e:
             assert words in str(e), e
     assert not (d / "x").exists() or not any((d / "x").iterdir())
+
+
+# ------------------------------------------------------------------ batches
+@test
+def batches_run_in_parallel_and_keep_folder_structure():
+    from PIL import Image
+    from filemorph.core.engine import parallel_workers
+    from filemorph.ui.node.controller import MorphController
+    from filemorph.ui.worker import ConvertWorker
+    _app()
+    assert parallel_workers({"heic", "png"}, "jpg") >= 1
+    assert parallel_workers({"pdf"}, "docx") == 1 and parallel_workers({"pdf"}, "png") == 1  # PyMuPDF: one at a time
+    d = fresh("batch")
+    for sub in ("Trip/Day 1", "Trip/Day 2"):
+        (d / sub).mkdir(parents=True)
+        for k in range(6):
+            photo((900, 600)).save(d / sub / f"IMG_{k}.png")
+    # same name twice, dropped as loose files into one folder: never overwritten
+    (d / "a").mkdir()
+    (d / "b").mkdir()
+    Image.new("RGB", (50, 50), "red").save(d / "a" / "same.png")
+    Image.new("RGB", (50, 50), "blue").save(d / "b" / "same.png")
+    fake = type("C", (), {})()
+    files, _unknown = MorphController._expand(fake, [d / "Trip", d / "a" / "same.png", d / "b" / "same.png"])
+    ctl_subdirs = fake._subdirs
+    assert sorted(set(ctl_subdirs.values())) == [str(Path("Trip/Day 1")), str(Path("Trip/Day 2"))], ctl_subdirs
+    out = fresh("batch_out")
+    w = ConvertWorker(files, "jpg", out, {}, False, subdirs=ctl_subdirs)
+    done, progress = {}, []
+    w.file_done.connect(lambda i, outs, err: done.__setitem__(i, (outs, err)))
+    w.progress.connect(lambda i, f, m: progress.append((i, f)))
+    finished = []
+    w.finished.connect(finished.append)
+    w.run()
+    assert finished == [False] and len(done) == len(files) and all(not e for _o, e in done.values()), done
+    assert len(list((out / "Trip" / "Day 1").glob("*.jpg"))) == 6 and len(list((out / "Trip" / "Day 2").glob("*.jpg"))) == 6
+    assert sorted(p.name for p in out.glob("same*.jpg")) == ["same (1).jpg", "same.jpg"]
+    assert all(0 <= f <= 1 for _i, f in progress)
 
 
 def main():

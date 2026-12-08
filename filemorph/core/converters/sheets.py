@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from ..registry import ConversionError, Ctx, Registry
-from .documents import read_text, render_html_pdf
+from .documents import page_size, read_text, render_html_pdf
 
 SHEET_IN = ["xlsx", "xls", "ods", "csv", "tsv", "json"]
 SHEET_OUT = ["xlsx", "ods", "csv", "tsv", "json", "html"]
@@ -262,7 +262,7 @@ def sheet_to_pdf(src: Path, dst: Path, ctx: Ctx):
     wide = max(len(df.columns) for df in sheets.values()) > 7
     opts = dict(ctx.options)
     if wide:
-        opts["page_size"] = "letter-l" if opts.get("page_size", "letter").startswith("letter") else "a4-l"
+        opts["page_size"] = "letter-l" if page_size(ctx).startswith("letter") else "a4-l"
     ctx2 = Ctx(ctx.src_fmt, ctx.dst_fmt, ctx.tmpdir, opts, ctx.progress_cb, ctx.cancel_event)
     render_html_pdf(sheets_to_html(sheets, src.stem, for_pdf=True), dst, ctx2)
 

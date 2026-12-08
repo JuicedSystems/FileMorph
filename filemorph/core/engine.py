@@ -14,6 +14,26 @@ from .formats import FORMATS, detect
 from .registry import Cancelled, ConversionError, Ctx
 
 ProgressFn = Callable[[float, str], None]
+_PUBLISH_LOCK = threading.Lock()  # parallel conversions must not pick the same free file name
+
+# Steps that are safe to run several at once in threads: they use Pillow (thread-safe, releases the
+# GIL while encoding) or run an external tool. PyMuPDF, OCR and Office automation are not, so plans
+# using them stay one file at a time.
+_PARALLEL_SAFE = {"raster_to_raster", "resize_image", "shrink_photo", "shrink_png", "raster_to_svg",
+                  "to_audio", "to_video", "video_to_gif", "shrink_audio", "shrink_video", "doc_to_doc",
+                  "txt_to_html"}
+
+
+def parallel_workers(src_fmts: set[str], dst_fmt: str) -> int:
+    """How many files of these formats can convert to dst_fmt at once (1 = one at a time)."""
+    reg = build_registry()
+    plans = [reg.plan(s, dst_fmt) for s in src_fmts]
+    if not plans or any(not p or any(e.fn.__name__ not in _PARALLEL_SAFE for e in p) for p in plans):
+        return 1
+    cpus = os.cpu_count() or 2
+    if any(e.engine == "ffmpeg" for p in plans for e in p):
+        return 2 if cpus >= 6 else 1  # FFmpeg already uses every core for one video
+    return max(1, min(4, cpus - 1))
 
 
 def cleanup_stale_temp(max_age_hours: float = 12) -> int:
@@ -214,7 +234,8 @@ def convert_file(src: Path, dst_fmt: str, out_dir: Path | None = None, options: 
         produced = _execute(src, fmt.key, dst_fmt, tmp / "out", options or {}, progress, cancel, tmp, out_stem)
         if cancel and cancel.is_set():
             raise Cancelled()
-        return _publish(produced, out_dir)
+        with _PUBLISH_LOCK:
+            return _publish(produced, out_dir)
     except (ConversionError, Cancelled):
         raise
     except PermissionError as e:
@@ -261,7 +282,8 @@ def merge_to_pdf(srcs: list[Path], out_path: Path, options: dict | None = None,
         merged.close()
         if cancel is not None and cancel.is_set():
             raise Cancelled()
-        return _publish([tmp_out], out_path.parent)
+        with _PUBLISH_LOCK:
+            return _publish([tmp_out], out_path.parent)
     except (ConversionError, Cancelled):
         raise
     except Exception as e:

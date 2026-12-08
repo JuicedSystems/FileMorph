@@ -20,6 +20,7 @@ from ...core import recipes as rc
 from ...core import shell
 from ...core.converters.ocr import looks_scanned
 from ...core.converters.images import EXIF_TARGETS, RASTER_OUT, RESIZE_SIZES, SIZES
+from ...core.converters.documents import default_paper
 from ...core.converters.media import GIF_LENGTHS
 from ...core.converters.pages import PAGES_HELP, ROTATIONS, SPLIT_EVERY
 from ...core.converters.shrink import TARGETS as SHRINK_TARGETS
@@ -464,9 +465,16 @@ class MorphController(QObject):
     def _expand(self, paths: list[Path]) -> tuple[list[Path], list[Path]]:
         """Files (folders opened up, duplicates dropped) -> (convertible, unknown)."""
         found: list[Path] = []
+        self._subdirs: dict[Path, str] = {}
         for p in map(Path, paths):
             if p.is_dir():
-                found += scan_folder(p, MAX_FILES - len(found))
+                inside = scan_folder(p, MAX_FILES - len(found))
+                for f in inside:  # "Photos/2024/a.heic" -> "Photos/2024", kept under a chosen output folder
+                    try:
+                        self._subdirs[f] = str(f.parent.relative_to(p.parent))
+                    except ValueError:
+                        pass
+                found += inside
             elif p.is_file():
                 found.append(p)
             if len(found) >= MAX_FILES:
@@ -615,7 +623,7 @@ class MorphController(QObject):
                                                           ("Fine", "fine")], "balanced"))
             out.append(("seg", "trace_darkness", "Darkness", [("Lighter", -25), ("Auto", 0), ("Darker", 25)], 0))
         if dst == "pdf" and fns & _BUILTIN_PDF_LAYOUT:
-            out.append(("seg", "page_size", "Page", [("Letter", "letter"), ("A4", "a4")], "letter"))
+            out.append(("seg", "page_size", "Page", [("Letter", "letter"), ("A4", "a4")], default_paper()))
         if dst == "gif" and "video" in src_cats:
             out.append(("seg", "gif_width", "Width", [("S", 360), ("M", 640), ("L", 960)], 640))
             out.append(("text", "gif_start", "Start at", "0:00", ""))
@@ -692,7 +700,8 @@ class MorphController(QObject):
         self.thread = QThread(self)
         r = self._recipe
         out_dir = (Path(r.save_dir) if r.save_dir else None) if r else self._out_dir()
-        self.worker = ConvertWorker(list(self.files), dst, out_dir, options, combine, r.rename if r else "")
+        self.worker = ConvertWorker(list(self.files), dst, out_dir, options, combine, r.rename if r else "",
+                                    getattr(self, "_subdirs", {}))
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.progress.connect(self._on_progress)

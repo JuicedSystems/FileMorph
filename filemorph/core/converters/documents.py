@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html as htmllib
+import os
 import re
 import sys
 from functools import lru_cache
@@ -196,6 +197,38 @@ def _font_setup():
     return None, "", "sans-serif"
 
 
+_LETTER_COUNTRIES = {"US", "CA", "MX", "PH", "CL", "CO", "VE", "PR", "GT", "CR", "PA", "DO", "SV", "NI", "BO"}
+
+
+@lru_cache(maxsize=1)
+def default_paper() -> str:
+    """"letter" where Letter is the norm (US, Canada, parts of Latin America), "a4" everywhere else,
+    from the Windows region setting (or the locale elsewhere)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(8)
+            # LOCALE_IPAPERSIZE (0x100A): 1 = Letter, 5 = Legal, 9 = A4
+            if ctypes.windll.kernel32.GetLocaleInfoEx(None, 0x100A, buf, 8):
+                return "letter" if buf.value.strip() in ("1", "5") else "a4"
+        except Exception:
+            pass
+    import locale
+    loc = next((os.environ[k] for k in ("LC_PAPER", "LC_ALL", "LANG") if os.environ.get(k)), "")
+    if "_" not in loc.replace("-", "_"):
+        try:
+            loc = locale.getlocale()[0] or ""
+        except ValueError:
+            loc = ""
+    country = loc.replace("-", "_").split(".")[0].split("_")[-1].upper() if "_" in loc.replace("-", "_") else ""
+    return "letter" if (country in _LETTER_COUNTRIES or not country) else "a4"
+
+
+def page_size(ctx: Ctx) -> str:
+    size = str(ctx.opt("page_size", "") or default_paper()).lower()
+    return size if size in ("letter", "a4", "letter-l", "a4-l") else default_paper()
+
+
 def html_to_pdf(src: Path, dst: Path, ctx: Ctx):
     html = read_text(src)
     render_html_pdf(html, dst, ctx, base_dir=src.parent)
@@ -219,7 +252,7 @@ def render_html_pdf(html: str, dst: Path, ctx: Ctx, base_dir: Path | None = None
     if font_dir:
         arch.add(str(font_dir))
     css = font_css + PDF_CSS % {"font": family}
-    size = ctx.opt("page_size", "letter")
+    size = page_size(ctx)
     page = pymupdf.paper_rect(size)
     margin = 54  # 0.75in
     where = page + (margin, margin, -margin, -margin)
