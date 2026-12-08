@@ -825,6 +825,50 @@ def ocr_reads_chinese_and_japanese_scans():
         assert "北风公司" in p[0].get_text() and p[0].search_for("請求書"), p[0].get_text()
 
 
+# ------------------------------------------------------------------ PDF page tools
+def _numbered_pdf(path: Path, n: int = 6) -> Path:
+    import pymupdf
+    doc = pymupdf.open()
+    for i in range(n):
+        doc.new_page(width=300, height=400).insert_text((50, 100), f"Page number {i + 1}", fontsize=20)
+    doc.save(path)
+    return path
+
+
+def _page_numbers(p: Path) -> list[int]:
+    import pymupdf
+    with pymupdf.open(p) as d:
+        return [int(pg.get_text().split()[-1]) for pg in d]
+
+
+@test
+def pdf_pick_remove_reorder_split_rotate():
+    import pymupdf
+    from filemorph.core.converters.pages import parse_pages
+    assert parse_pages("1-3, 5, 8-", 9) == [0, 1, 2, 4, 7, 8]
+    assert parse_pages("3 - 1,last", 4) == [2, 1, 0, 3] and parse_pages("-2", 5) == [0, 1]
+    for bad in ("", "7", "a-b", "0"):
+        try:
+            parse_pages(bad, 6)
+            raise AssertionError(f"{bad!r} accepted")
+        except ConversionError:
+            pass
+    d = fresh("pages")
+    src = _numbered_pdf(d / "Report.pdf")
+    out = convert_file(src, "pages", d / "keep", {"pdf_pages": "5, 1-2"})[0]
+    assert out.name == "Report - pages.pdf" and _page_numbers(out) == [5, 1, 2]
+    out = convert_file(src, "pages", d / "rm", {"pdf_pages": "2-5", "pages_mode": "remove"})[0]
+    assert _page_numbers(out) == [1, 6]
+    outs = convert_file(src, "split", d / "split", {"split_every": 2})
+    assert [o.name for o in outs] == ["Report - pages 01-02.pdf", "Report - pages 03-04.pdf",
+                                      "Report - pages 05-06.pdf"], outs
+    outs = convert_file(src, "split", d / "split1", {"split_every": 1})
+    assert len(outs) == 6 and _page_numbers(outs[3]) == [4]
+    out = convert_file(src, "rotate", d / "rot", {"rotate_angle": 90, "rotate_pages": "2"})[0]
+    with pymupdf.open(out) as r:
+        assert [pg.rotation for pg in r] == [0, 90, 0, 0, 0, 0]
+
+
 def main():
     flt = sys.argv[1] if len(sys.argv) > 1 else ""
     fails = 0

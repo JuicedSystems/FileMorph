@@ -21,6 +21,7 @@ from ...core import shell
 from ...core.converters.ocr import looks_scanned
 from ...core.converters.images import EXIF_TARGETS, RASTER_OUT, RESIZE_SIZES, SIZES
 from ...core.converters.media import GIF_LENGTHS
+from ...core.converters.pages import PAGES_HELP, ROTATIONS, SPLIT_EVERY
 from ...core.converters.shrink import human
 from ..os_helpers import open_path, open_url, reveal_path
 from ...core import proc
@@ -624,6 +625,14 @@ class MorphController(QObject):
         if dst == "shrink":
             out.append(("seg", "shrink_strength", "Strength", [("Light", "light"), ("Balanced", "balanced"),
                                                                ("Strong", "strong")], "balanced"))
+        if dst == "pages":
+            out.append(("text", "pdf_pages", "Pages", PAGES_HELP, ""))
+            out.append(("seg", "pages_mode", "These pages", [("Keep", "keep"), ("Remove", "remove")], "keep"))
+        if dst == "split":
+            out.append(("seg", "split_every", "One PDF per", SPLIT_EVERY, 1))
+        if dst == "rotate":
+            out.append(("seg", "rotate_angle", "Turn", ROTATIONS, 90))
+            out.append(("text", "rotate_pages", "Pages", "all", ""))
         if dst == "resize":
             out.append(("seg", "max_side", "Longest side", RESIZE_SIZES, 1920))
         raster_dst = dst in RASTER_OUT and dst != "ico"
@@ -695,7 +704,8 @@ class MorphController(QObject):
     def _conv_text(self, i: int) -> str:
         t = FORMATS[self.target].tag
         n = len(self.results)
-        verb = {"shrink": "Shrinking", "ocrpdf": "Reading", "resize": "Resizing"}.get(self.target)
+        verb = {"shrink": "Shrinking", "ocrpdf": "Reading", "resize": "Resizing", "pages": "Picking pages",
+                "split": "Splitting", "rotate": "Rotating"}.get(self.target)
         if verb:
             return f"{verb}…" if n == 1 else f"{verb} {i + 1} of {n}…"
         return f"Converting to {t}…" if n == 1 else f"Converting {i + 1} of {n} to {t}…"

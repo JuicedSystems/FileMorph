@@ -38,6 +38,8 @@ def validate(p: Path, fmt: str) -> str | None:
                 if not d[0].get_text().strip():
                     return "searchable PDF has no text layer"
             return None
+        if fmt in ("pages", "split", "rotate"):
+            fmt = "pdf"
         if fmt == "resize":
             fmt = p.suffix[1:].lower()
             fmt = {"jpeg": "jpg", "tif": "tiff"}.get(fmt, fmt)
@@ -103,7 +105,7 @@ def validate(p: Path, fmt: str) -> str | None:
 
 
 # Options a target needs to do something useful with the small generated samples
-MATRIX_OPTS = {"resize": {"max_side": 64}}
+MATRIX_OPTS = {"resize": {"max_side": 64}, "pages": {"pdf_pages": "1"}}
 SOURCES: dict[str, Path] = {}  # shrunk output name -> original, for the "is it smaller" check
 SCAN_WORDS = ("INVOICE", "Northwind", "Widget", "Gadget", "149.00")
 
@@ -131,6 +133,8 @@ def one(sample: str, dst: str, out_root: str):
             status, detail = "ok", "no text in this picture (correct)"  # a photo, not a document
         elif dst == "ocrpdf" and src.stem != "scan" and "already has selectable text" in str(e):
             status, detail = "ok", "already searchable (correct)"
+        elif dst == "split" and "only one page" in str(e):
+            status, detail = "ok", "one page, nothing to split (correct)"
         elif dst == "shrink" and str(e).startswith("Already as small"):
             status, detail = "ok", "already compact (no file written)"  # the right answer for a lean sample
             if any(out.iterdir()):

@@ -678,7 +678,8 @@ class PanelWindow(RecipePagesMixin, QWidget):
 
     def _tile_selected(self, key: str):
         self.selected = key
-        label = {"trace": "Trace to SVG", "shrink": "Shrink", "ocrpdf": "Make searchable PDF", "resize": "Resize"}
+        label = {"trace": "Trace to SVG", "shrink": "Shrink", "ocrpdf": "Make searchable PDF", "resize": "Resize",
+                 "pages": "Make PDF of these pages", "split": "Split PDF", "rotate": "Rotate pages"}
         self.convert_btn.setText(label.get(key) or f"Convert to {FORMATS[key].tag}")
         _clear(self.opt_l)
         self.opt_widgets = {}

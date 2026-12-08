@@ -92,6 +92,9 @@ _ALL = [
     Fmt("ocrpdf", "Searchable PDF", "tools", ("pdf",), output_only=True, chip="OCR", name_suffix=" - searchable"),
     Fmt("shrink", "Smaller file", "tools", ("",), output_only=True, chip="SHRINK", name_suffix=" - small",
         keep_ext=True),
+    Fmt("pages", "Pick or remove pages", "tools", ("pdf",), output_only=True, chip="PAGES", name_suffix=" - pages"),
+    Fmt("split", "Split into PDFs", "tools", ("pdf",), output_only=True, chip="SPLIT"),
+    Fmt("rotate", "Rotate pages", "tools", ("pdf",), output_only=True, chip="ROTATE", name_suffix=" - rotated"),
     Fmt("resize", "Resized image", "tools", ("",), output_only=True, chip="RESIZE", name_suffix=" - resized",
         keep_ext=True),
 ]
@@ -102,7 +105,7 @@ TOOLS = [f.key for f in _ALL if f.category == "tools"]
 
 # Formats surfaced first for a given source, in order.
 SUGGESTED: dict[str, list[str]] = {
-    "pdf": ["docx", "xlsx", "shrink", "jpg", "png", "txt", "ocrpdf"],
+    "pdf": ["docx", "xlsx", "shrink", "jpg", "png", "txt", "ocrpdf", "pages", "split", "rotate"],
     "docx": ["pdf", "doc", "txt", "shrink", "html"],
     "doc": ["docx", "pdf", "txt"],
     "odt": ["docx", "pdf"],
