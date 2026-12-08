@@ -22,6 +22,7 @@ from ...core.converters.ocr import looks_scanned
 from ...core.converters.images import EXIF_TARGETS, RASTER_OUT, RESIZE_SIZES, SIZES
 from ...core.converters.media import GIF_LENGTHS
 from ...core.converters.pages import PAGES_HELP, ROTATIONS, SPLIT_EVERY
+from ...core.converters.shrink import TARGETS as SHRINK_TARGETS
 from ...core.converters.shrink import human
 from ..os_helpers import open_path, open_url, reveal_path
 from ...core import proc
@@ -625,6 +626,7 @@ class MorphController(QObject):
         if dst == "shrink":
             out.append(("seg", "shrink_strength", "Strength", [("Light", "light"), ("Balanced", "balanced"),
                                                                ("Strong", "strong")], "balanced"))
+            out.append(("seg", "shrink_target", "Fit under", SHRINK_TARGETS, 0))
         if dst == "pages":
             out.append(("text", "pdf_pages", "Pages", PAGES_HELP, ""))
             out.append(("seg", "pages_mode", "These pages", [("Keep", "keep"), ("Remove", "remove")], "keep"))

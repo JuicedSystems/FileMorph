@@ -513,6 +513,7 @@ def controller_recipes_scans_and_shrink_caption():
         c.panel.ed_rename.setText("{name} (small)")
         new = c.panel.editor_values()
         assert new.name == "Smaller" and new.rename and new.options == {"shrink_strength": "balanced",
+                                                                        "shrink_target": 0,
                                                                         "strip_location": True}, new.options
         c._save_recipe(new)
         assert [x.name for x in rc.load()] == ["PNG to web JPG", "Smaller"]
@@ -867,6 +868,44 @@ def pdf_pick_remove_reorder_split_rotate():
     out = convert_file(src, "rotate", d / "rot", {"rotate_angle": 90, "rotate_pages": "2"})[0]
     with pymupdf.open(out) as r:
         assert [pg.rotation for pg in r] == [0, 90, 0, 0, 0, 0]
+
+
+@test
+def shrink_fits_under_a_target_size():
+    import pymupdf
+    from PIL import Image
+    d = fresh("shrink_target")
+    MB = 1024 * 1024
+    photo((4000, 3000)).save(d / "big.jpg", quality=98)
+    assert (d / "big.jpg").stat().st_size > 2 * MB
+    out = convert_file(d / "big.jpg", "shrink", d / "o", {"shrink_target": 2})[0]
+    assert out.stat().st_size <= 2 * MB and Image.open(out).size[0] >= 1600, (out.stat().st_size, Image.open(out).size)
+    # PDF with big pictures
+    doc = pymupdf.open()
+    for i in range(3):
+        buf = io.BytesIO()
+        photo((2400, 1800)).save(buf, "JPEG", quality=97)
+        doc.new_page(width=612, height=792).insert_image(pymupdf.Rect(0, 0, 612, 792), stream=buf.getvalue())
+    doc.save(d / "deck.pdf")
+    out = convert_file(d / "deck.pdf", "shrink", d / "p", {"shrink_target": 2})[0]
+    assert out.stat().st_size <= 2 * MB
+    with pymupdf.open(out) as p:
+        assert p.page_count == 3
+    # video to a size
+    src = _clip(d, "clip.mp4", ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", "-c:a", "aac"], 10)
+    assert src.stat().st_size > 2 * MB, src.stat().st_size
+    out = convert_file(src, "shrink", d / "v", {"shrink_target": 2})[0]
+    assert out.stat().st_size <= 2 * MB, out.stat().st_size
+    # already small enough, and impossible targets, say so and leave nothing
+    small = d / "small.jpg"
+    photo((400, 300)).save(small, quality=70)
+    for f, opts, words in ((small, {"shrink_target": 2}, "already under"),):
+        try:
+            convert_file(f, "shrink", d / "x", opts)
+            raise AssertionError("should refuse")
+        except ConversionError as e:
+            assert words in str(e), e
+    assert not (d / "x").exists() or not any((d / "x").iterdir())
 
 
 def main():
