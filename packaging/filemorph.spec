@@ -10,12 +10,22 @@ ROOT = Path(SPECPATH).parent  # noqa: F821 (SPECPATH is injected by PyInstaller)
 datas, binaries, hiddenimports = [], [], []
 
 
+_UNUSED = (
+    "pymupdf/layout", "pymupdf/mupdf-devel",            # optional AI layout models; C headers
+    # onnxruntime: only the inference runtime runs the OCR models; its training / model-conversion
+    # tools aren't needed
+    "onnxruntime/transformers", "onnxruntime/quantization", "onnxruntime/tools", "onnxruntime/datasets",
+    "onnxruntime/training",
+    # Qt: FileMorph's UI is English only and never uses the network (updates go through Velopack)
+    "PySide6/translations", "PySide6/Qt/translations", "/plugins/tls/", "/plugins/networkinformation/",
+    "Qt6Network", "QtNetwork",
+)
+
+
 def _unused(path: str) -> bool:
-    """pymupdf.layout is an optional AI layout module (~50 MB of models) and mupdf-devel holds
-    C headers/libs for building extensions; FileMorph uses neither. (onnxruntime itself is
-    needed: it runs the OCR models.)"""
+    """Bundled files FileMorph never uses (see _UNUSED)."""
     p = path.replace("\\", "/")
-    return "pymupdf/layout" in p or "pymupdf/mupdf-devel" in p
+    return any(u in p for u in _UNUSED)
 
 
 # Packages that ship native binaries or data files (pandoc.exe, ffmpeg.exe, MuPDF, libheif, ...)
@@ -30,7 +40,9 @@ for pkg in ("pypandoc", "imageio_ffmpeg", "pymupdf", "pillow_heif", "vtracer", "
 datas += [(str(ROOT / "assets" / "icon.ico"), "assets"), (str(ROOT / "assets" / "icon.png"), "assets"),
           (str(ROOT / "assets" / "fonts"), "assets/fonts"),   # Geist + Geist Mono (OFL) for the Morph UI
           (str(ROOT / "LICENSE"), ".")]                       # AGPL-3.0 text ships with the app
-hiddenimports += ["PySide6.QtNetwork", "PySide6.QtSvg"]
+if (ROOT / "THIRD_PARTY_NOTICES.txt").exists():           # written by packaging/make_notices.py
+    datas += [(str(ROOT / "THIRD_PARTY_NOTICES.txt"), ".")]
+hiddenimports += ["PySide6.QtSvg"]
 if sys.platform == "win32":
     hiddenimports += ["win32com", "win32com.client", "pythoncom", "pywintypes", "winreg"]
 
@@ -41,7 +53,8 @@ a = Analysis(  # noqa: F821
     datas=datas,
     hiddenimports=hiddenimports,
     excludes=["pymupdf.layout", "onnxruntime.training", "onnxruntime.transformers", "onnxruntime.quantization", "tkinter", "matplotlib", "IPython", "notebook", "pytest", "scipy",
-              "PySide6.QtWebEngineCore", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.Qt3DCore"],
+              "PySide6.QtWebEngineCore", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.Qt3DCore",
+              "PySide6.QtNetwork"],
     noarchive=False,
 )
 # PyInstaller's own pymupdf hook (pyinstaller-hooks-contrib 2026.10+) collects the package's data

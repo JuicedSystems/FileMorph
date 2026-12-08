@@ -13,6 +13,7 @@ Releases/
 # Generated during builds/tests
 selftest.json
 notes.md
+THIRD_PARTY_NOTICES.txt
 tests/_samples/
 tests/_out*/
 

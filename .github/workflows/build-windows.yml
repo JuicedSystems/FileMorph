@@ -19,6 +19,7 @@ env:
   # and point UPDATE_URL in filemorph/__init__.py at it.
   RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
   RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+  WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}   # optional: a classic PAT (public_repo) to open winget-pkgs PRs
   PYTHONUTF8: "1"
   PYTHONIOENCODING: utf-8
 
@@ -72,6 +73,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $ErrorActionPreference = "Stop"
           python packaging/make_icon.py
+          python packaging/make_notices.py
           pyinstaller packaging/filemorph.spec --noconfirm --clean
 
       - name: Self-test the frozen app
@@ -100,16 +102,40 @@ jobs:
 
       - name: Package with Velopack (full + delta update, Setup.exe)
         shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGN_ENDPOINT: ${{ vars.AZURE_SIGN_ENDPOINT }}
+          AZURE_SIGN_ACCOUNT: ${{ vars.AZURE_SIGN_ACCOUNT }}
+          AZURE_SIGN_PROFILE: ${{ vars.AZURE_SIGN_PROFILE }}
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           # previous release, so vpk can build a small delta update
           vpk download github --repoUrl "https://github.com/$env:RELEASE_REPO" --token "$env:RELEASE_TOKEN"
           if (Test-Path "Releases\FileMorph-$v-full.nupkg") { throw "Version $v is already published - bump __version__" }
-          # Code signing (recommended before public release) — add e.g.:
-          #   --azureTrustedSignFile trusted-signing.json   or   --signParams "/td sha256 /fd sha256 /f cert.pfx /p ..."
+          # Code signing (Velopack signs FileMorph.exe, every bundled .exe/.dll and Setup.exe), whichever is
+          # configured; unsigned otherwise (Windows SmartScreen then warns new users). See docs/signing.md.
+          $sign = @()
+          if ($env:AZURE_CLIENT_ID -and $env:AZURE_SIGN_ENDPOINT) {
+            @{ Endpoint = $env:AZURE_SIGN_ENDPOINT; CodeSigningAccountName = $env:AZURE_SIGN_ACCOUNT;
+               CertificateProfileName = $env:AZURE_SIGN_PROFILE } | ConvertTo-Json | Out-File -Encoding utf8 trusted-signing.json
+            $sign = @("--azureTrustedSignFile", "trusted-signing.json")
+            Write-Output "Signing with Azure Artifact Signing ($env:AZURE_SIGN_ACCOUNT)"
+          } elseif ($env:SIGN_PFX_BASE64) {
+            [IO.File]::WriteAllBytes((Join-Path $PWD "sign.pfx"), [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+            $sign = @("--signParams", "/fd sha256 /tr http://timestamp.digicert.com /td sha256 /f `"$PWD\sign.pfx`" /p `"$env:SIGN_PFX_PASSWORD`"")
+            Write-Output "Signing with the certificate in SIGN_PFX_BASE64"
+          } else {
+            Write-Output "::warning title=Unsigned::No signing set up: SmartScreen will warn people who download this release (docs/signing.md)"
+          }
           vpk pack --packId FileMorph --packVersion $v --packDir dist\FileMorph --mainExe FileMorph.exe `
-                   --packTitle FileMorph --icon assets\icon.ico --releaseNotes notes.md
-          if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
+                   --packTitle FileMorph --icon assets\icon.ico --releaseNotes notes.md @sign
+          $code = $LASTEXITCODE
+          Remove-Item sign.pfx -ErrorAction SilentlyContinue
+          if ($code -ne 0) { throw "vpk pack failed" }
 
       - name: Publish GitHub Release (installers + update feed)
         if: github.ref_type == 'tag'
@@ -119,6 +145,17 @@ jobs:
           vpk upload github --repoUrl "https://github.com/$env:RELEASE_REPO" --token "$env:RELEASE_TOKEN" `
                             --publish --releaseName "FileMorph $v" --tag "v$v"
           if ($LASTEXITCODE -ne 0) { throw "vpk upload failed" }
+
+      - name: Update the winget package (once JuicedSystems.FileMorph is in winget-pkgs)
+        if: github.ref_type == 'tag' && env.WINGET_TOKEN != ''
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe update JuicedSystems.FileMorph --version $v `
+            --urls "https://github.com/$env:RELEASE_REPO/releases/download/v$v/FileMorph-win-Setup.exe" `
+            --submit --token $env:WINGET_TOKEN
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning title=winget::wingetcreate update failed (the release itself is published)" }
 
       - uses: actions/upload-artifact@v4
         with:

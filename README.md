@@ -228,6 +228,14 @@ See [CHANGELOG.md](CHANGELOG.md) for every release.
 ## FAQ
 
 <details>
+<summary><b>Windows says "Windows protected your PC" when I run the installer.</b></summary>
+
+That's SmartScreen being careful with a new download that isn't code-signed yet. Click **More info**
+→ **Run anyway**. FileMorph's full source code is in this repository, and every installer is built
+from it by GitHub Actions (see the release's workflow run).
+</details>
+
+<details>
 <summary><b>Where did my converted file go?</b></summary>
 
 Next to the original file, unless you picked a folder in the panel. The orb's message says

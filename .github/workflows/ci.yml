@@ -81,6 +81,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $ErrorActionPreference = "Stop"
           python packaging/make_icon.py
+          python packaging/make_notices.py
           pyinstaller packaging/filemorph.spec --noconfirm --clean
       - name: Self-test the frozen app
         shell: pwsh

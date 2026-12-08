@@ -43,6 +43,8 @@ if ($LASTEXITCODE -ne 0) { throw "Couldn't read release notes for $version from 
 if (-not $SkipBuild -or -not (Test-Path "dist\FileMorph\FileMorph.exe")) {
   & $py packaging\make_icon.py
   Check "Making the icon"
+  & $py packaging\make_notices.py
+  Check "Writing third-party notices"
   & .venv\Scripts\pyinstaller.exe packaging\filemorph.spec --noconfirm --clean
   if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (see above)" }
 }
