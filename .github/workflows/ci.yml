@@ -45,7 +45,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-dejavu-core
       - run: pip install -r requirements.txt
       - name: Feature tests
-        run: python tests/test_features.py
+        run: python tests/test_features.py --jobs 4
       - name: Conversion matrix
         run: |
           python tests/make_samples.py tests/_samples
@@ -74,7 +74,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $env:QT_QPA_PLATFORM = "offscreen"
-          python tests/test_features.py
+          python tests/test_features.py --jobs 4
       - name: Build (PyInstaller)
         shell: pwsh
         run: |
@@ -94,9 +94,15 @@ jobs:
             throw "Frozen app wrote no self-test report" }
           python packaging/check_selftest.py $report
           if ($LASTEXITCODE -ne 0) { throw "Frozen self-test failed" }
-      - name: App size by folder
+      - name: App size
         shell: pwsh
+        env:
+          APP_BUDGET_MB: "760"
         run: |
           Get-ChildItem dist\FileMorph\_internal -Directory | ForEach-Object {
             [pscustomobject]@{ MB = [math]::Round((Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1); Folder = $_.Name } } |
             Sort-Object MB -Descending | Select-Object -First 25 | Format-Table -AutoSize
+          $total = [math]::Round((Get-ChildItem dist\FileMorph -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          Write-Output "Whole app: $total MB (budget $env:APP_BUDGET_MB MB)"
+          # Every user downloads this. Raise the budget on purpose, not by accident.
+          if ($total -gt [int]$env:APP_BUDGET_MB) { throw "The app is $total MB, over its $env:APP_BUDGET_MB MB budget" }

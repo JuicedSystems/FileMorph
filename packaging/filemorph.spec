@@ -19,6 +19,8 @@ _UNUSED = (
     # Qt: FileMorph's UI is English only and never uses the network (updates go through Velopack)
     "PySide6/translations", "PySide6/Qt/translations", "/plugins/tls/", "/plugins/networkinformation/",
     "Qt6Network", "QtNetwork",
+    "opengl32sw",                 # Qt's software OpenGL: the UI is plain widgets, it never uses OpenGL
+    "opencv_videoio_ffmpeg",      # OpenCV's own FFmpeg: only for cv2.VideoCapture, which nothing calls
 )
 
 

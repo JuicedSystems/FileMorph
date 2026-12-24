@@ -1,6 +1,7 @@
 """Focused checks for OCR, SHRINK, recipes, watch folders and TRACE quality.
 
-usage: python tests/test_features.py [name-filter]
+usage: python tests/test_features.py [name-filter] [--jobs N]
+--jobs N runs each test in its own process, N at a time.
 Plain asserts, no test framework needed. Everything happens in a temp folder; recipes and the
 watch ledger go to a temp FILEMORPH_DATA, never the user's real ones.
 """
@@ -1030,11 +1031,39 @@ def unexpected_errors_are_logged_not_shown_raw():
             os.environ["LOCALAPPDATA"] = old_appdata
 
 
+def run_parallel(names: list[str], jobs: int) -> int:
+    """Each test in its own process (own temp folder, own Qt app). Returns how many failed."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(name: str) -> bool:
+        p = subprocess.run([sys.executable, __file__, "--only", name], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        lines = [ln for ln in p.stdout.splitlines() if ln.startswith("  ")]
+        if p.returncode and not any(ln.startswith("  FAIL") for ln in lines):  # crashed before reporting
+            lines += [f"  FAIL  {name}  (exit code {p.returncode})", p.stderr[-3000:]]
+        print("\n".join(lines), flush=True)
+        return p.returncode == 0
+
+    with ThreadPoolExecutor(jobs) as pool:
+        return sum(not ok for ok in pool.map(one, names))
+
+
 def main():
-    flt = sys.argv[1] if len(sys.argv) > 1 else ""
+    args = sys.argv[1:]
+    if "--jobs" in args:
+        k = args.index("--jobs")
+        jobs = int(args[k + 1])
+        flt = "".join(args[:k] + args[k + 2:])
+        names = [fn.__name__ for fn in TESTS if flt in fn.__name__]
+        fails = run_parallel(names, jobs)
+        shutil.rmtree(TMP, ignore_errors=True)
+        print(f"\n{f'all {len(names)} passed' if not fails else f'{fails} failed'}")
+        sys.exit(1 if fails or not names else 0)
+    only = args[1] if args[:1] == ["--only"] else ""
+    flt = "" if only else "".join(args[:1])
     fails = 0
     for fn in TESTS:
-        if flt and flt not in fn.__name__:
+        if (flt and flt not in fn.__name__) or (only and only != fn.__name__):
             continue
         t = time.time()
         try:
