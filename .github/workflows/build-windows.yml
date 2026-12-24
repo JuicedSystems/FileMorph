@@ -65,7 +65,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $ErrorActionPreference = "Stop"
           python tests/make_samples.py tests/_samples
-          python tests/run_matrix.py tests/_samples tests/_out --jobs 2
+          python tests/run_matrix.py tests/_samples tests/_out --jobs 4
 
       - name: Build app (PyInstaller, one-folder)
         shell: pwsh
@@ -157,7 +157,9 @@ jobs:
             --submit --token $env:WINGET_TOKEN
           if ($LASTEXITCODE -ne 0) { Write-Output "::warning title=winget::wingetcreate update failed (the release itself is published)" }
 
-      - uses: actions/upload-artifact@v4
+      # On a tag the release page already has these files
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
         with:
           name: FileMorph-${{ steps.ver.outputs.version }}
           path: Releases/*
