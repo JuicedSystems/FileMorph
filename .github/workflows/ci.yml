@@ -97,7 +97,7 @@ jobs:
       - name: App size
         shell: pwsh
         env:
-          APP_BUDGET_MB: "2000"
+          APP_BUDGET_MB: "760"
         run: |
           Get-ChildItem dist\FileMorph\_internal -Directory | ForEach-Object {
             [pscustomobject]@{ MB = [math]::Round((Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1); Folder = $_.Name } } |
