@@ -174,18 +174,20 @@ def shrink_photos_keep_format_and_extension():
     im.save(d / "pic.webp", quality=95)
     with Image.open(convert_file(d / "pic.webp", "shrink", d / "o")[0]) as o:
         assert o.format == "WEBP"
-    # a screenshot-like PNG becomes a palette PNG
+    # a screenshot with a picture in it becomes a palette PNG. The picture matters: flat shapes alone
+    # are already tiny, and whether they shrink at all came down to which zlib code the CPU runs.
     from PIL import ImageDraw
     shot = Image.new("RGB", (1600, 1000), "#f3f4f6")
+    shot.paste(photo((800, 500)), (400, 200))
     dr = ImageDraw.Draw(shot)
     for i in range(40):
-        dr.rectangle((20 + i * 38, 40, 50 + i * 38, 900), fill=(i * 6, 90, 200 - i * 4))
+        dr.rectangle((20 + i * 38, 40, 50 + i * 38, 180), fill=(i * 6, 90, 200 - i * 4))
         dr.text((30 + i * 38, 920), str(i), fill="black")
     shot.save(d / "shot.png")
     out = convert_file(d / "shot.png", "shrink", d / "o")[0]
-    _smaller(d / "shot.png", out, 0.95)
+    _smaller(d / "shot.png", out, 0.7)
     with Image.open(out) as o:
-        assert o.format == "PNG"
+        assert o.format == "PNG" and o.mode == "P", (o.format, o.mode)
 
 
 @test
@@ -355,6 +357,14 @@ def inbox_carries_recipes():
         instance.post(["d.png"], "abcd1234")
         batches, seen = instance.drain()
         assert seen and batches == [(["a.png", "c.png"], None), (["b.png", "d.png"], "abcd1234")], batches
+        # Windows' clock moves in steps of up to 16 ms: notes left within one step must all survive, in order
+        real_clock, time.time_ns = time.time_ns, lambda: 1
+        try:
+            for i in range(12):
+                instance.post([f"{i}.png"])
+        finally:
+            time.time_ns = real_clock
+        assert instance.drain() == ([([f"{i}.png" for i in range(12)], None)], True)
         instance.post([])
         assert instance.drain() == ([([], None)], True)
     finally:
@@ -721,7 +731,10 @@ def hevc_and_hdr_video_become_plain_h264():
     from filemorph.core.converters.media import probe, tonemap_filter
     d = fresh("hdr")
     try:
-        src = _clip(d, "iphone.mov", ["-vf", "format=yuv420p10le", "-c:v", "libx265", "-x265-params",
+        # setparams: from FFmpeg 7.1 (the Windows build) colour tags come from the frames, and the
+        # -color_* options alone leave them out
+        src = _clip(d, "iphone.mov", ["-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:"
+                                      "color_trc=arib-std-b67:colorspace=bt2020nc", "-c:v", "libx265", "-x265-params",
                                       "log-level=error", "-tag:v", "hvc1", "-color_primaries", "bt2020",
                                       "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-c:a", "aac"])
     except subprocess.CalledProcessError:
@@ -939,7 +952,13 @@ def batches_run_in_parallel_and_keep_folder_structure():
     w.progress.connect(lambda i, f, m: progress.append((i, f)))
     finished = []
     w.finished.connect(finished.append)
-    w.run()
+    # A 2-core machine would run one at a time and test nothing parallel
+    real_cpus, os.cpu_count = os.cpu_count, lambda: 4
+    try:
+        w.run()
+    finally:
+        os.cpu_count = real_cpus
+    _pump(10, lambda: finished and len(done) == len(files))  # pool threads' signals arrive via the event loop
     assert finished == [False] and len(done) == len(files) and all(not e for _o, e in done.values()), done
     assert len(list((out / "Trip" / "Day 1").glob("*.jpg"))) == 6 and len(list((out / "Trip" / "Day 2").glob("*.jpg"))) == 6
     assert sorted(p.name for p in out.glob("same*.jpg")) == ["same (1).jpg", "same.jpg"]

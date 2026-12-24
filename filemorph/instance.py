@@ -7,11 +7,13 @@ opens. The running copy watches the folder and merges whatever arrives into one 
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import time
 from pathlib import Path
 
+_sequence = itertools.count()
 MAX_AGE = 60  # seconds: older notes are leftovers (a crash or quit mid-hand-off), not a fresh request
 
 
@@ -27,7 +29,9 @@ def post(paths: list[str], recipe: str | None = None) -> Path:
     converted with a saved recipe if one is named. Returns the note's path: it disappears once
     the running copy has picked it up."""
     d = inbox_dir()
-    name = f"{time.time_ns()}-{os.getpid()}"
+    # The counter keeps two notes from one process apart: time_ns() can return the same value twice
+    # on Windows, and the second note would then replace the first.
+    name = f"{time.time_ns()}-{os.getpid()}-{next(_sequence):06d}"
     tmp = d / f"{name}.tmp"
     note_data = {"paths": [str(p) for p in paths]}
     if recipe:
